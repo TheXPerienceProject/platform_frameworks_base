@@ -244,4 +244,18 @@
     <string name="tristate_rotation_0">Portrait</string>
     <string name="tristate_rotation_90">Landscape (90°)</string>
     <string name="tristate_rotation_270">Landscape (270°)</string>
+
+    <!-- Samsung One UI Quick Settings Layout -->
+    <string name="qs_samsung_wifi">Wi-Fi</string>
+    <string name="qs_samsung_bluetooth">Bluetooth</string>
+    <string name="qs_samsung_smart_view">Smart View</string>
+    <string name="qs_samsung_mirror_screen">Mirror screen</string>
+    <string name="qs_samsung_nearby_devices">Nearby devices</string>
+    <string name="qs_samsung_smart_things">SmartThings</string>
+    <string name="qs_samsung_device_control">Device control</string>
+    <string name="qs_samsung_calls">Calls</string>
+    <string name="qs_samsung_messages">Messages</string>
+    <string name="qs_samsung_mobile_data">Mobile data</string>
+    <string name="qs_samsung_ask_always">Ask always</string>
+    <string name="qs_samsung_no_sim">No SIM card</string>
 </resources>

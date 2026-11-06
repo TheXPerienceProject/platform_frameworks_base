@@ -80,6 +80,7 @@ import com.android.compose.gesture.gesturesDisabled
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
 import com.android.compose.modifiers.thenIf
+import com.android.systemui.animation.Expandable
 import com.android.systemui.brightness.ui.compose.BrightnessSliderContainer
 import com.android.systemui.brightness.ui.compose.BrightnessSliderDimensions
 import com.android.systemui.brightness.ui.compose.ContainerColors
@@ -94,8 +95,10 @@ import com.android.systemui.notifications.ui.composable.SnoozableHeadsUpNotifica
 import com.android.systemui.qs.composefragment.ui.GridAnchor
 import com.android.systemui.qs.flags.QsDetailedView
 import com.android.systemui.qs.panels.ui.compose.EditMode
+import com.android.systemui.qs.panels.ui.compose.SamsungQuickSettingsLayout
 import com.android.systemui.qs.panels.ui.compose.TileDetails
 import com.android.systemui.qs.panels.ui.compose.TileGrid
+import com.android.systemui.qs.panels.ui.compose.rememberSamsungStyleEnabled
 import com.android.systemui.qs.panels.ui.compose.toolbar.Toolbar
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
 import com.android.systemui.qs.tiles.dialog.AudioDetailsViewModel
@@ -326,15 +329,33 @@ private fun ContentScope.QuickSettingsContainer(
             }
 
             ShadeBodyState.Default -> {
-                QuickSettingsLayout(
-                    qsContainerViewModel = containerViewModel,
-                    toolbarViewModelFactory = contentViewModel.toolbarViewModelFactory,
-                    buildNumberViewModelFactory = contentViewModel.buildNumberViewModelFactory,
-                    isTransparencyEnabled = contentViewModel.isTransparencyEnabled,
-                    volumeSliderViewModel = contentViewModel.volumeSliderViewModel,
-                    audioDetailsViewModelFactory = contentViewModel.audioDetailsViewModelFactory,
-                    modifier = modifier.sysuiResTag("quick_settings_panel"),
-                )
+                // check if user wants the samsung oneui control center
+                val isSamsungStyle = rememberSamsungStyleEnabled()
+                if (isSamsungStyle) {
+                    val toolbarViewModel =
+                        rememberViewModel("QuickSettingsLayout") {
+                            contentViewModel.toolbarViewModelFactory.create()
+                        }
+                    val expandable = remember { Expandable() }
+                    SamsungQuickSettingsLayout(
+                        containerViewModel = containerViewModel,
+                        volumeSliderViewModel = contentViewModel.volumeSliderViewModel,
+                        onEditClick = { containerViewModel.editModeViewModel.startEditing() },
+                        onPowerClick = { toolbarViewModel.powerButtonViewModel?.onClick?.invoke(expandable) },
+                        onSettingsClick = { toolbarViewModel.settingsButtonViewModel?.onClick?.invoke(expandable) },
+                        modifier = modifier.sysuiResTag("quick_settings_panel"),
+                    )
+                } else {
+                    QuickSettingsLayout(
+                        qsContainerViewModel = containerViewModel,
+                        toolbarViewModelFactory = contentViewModel.toolbarViewModelFactory,
+                        buildNumberViewModelFactory = contentViewModel.buildNumberViewModelFactory,
+                        isTransparencyEnabled = contentViewModel.isTransparencyEnabled,
+                        volumeSliderViewModel = contentViewModel.volumeSliderViewModel,
+                        audioDetailsViewModelFactory = contentViewModel.audioDetailsViewModelFactory,
+                        modifier = modifier.sysuiResTag("quick_settings_panel"),
+                    )
+                }
             }
         }
     }

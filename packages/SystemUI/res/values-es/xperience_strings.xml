@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The XPerience Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Samsung One UI Quick Settings Layout -->
+    <string name="qs_samsung_wifi">Wi-Fi</string>
+    <string name="qs_samsung_bluetooth">Bluetooth</string>
+    <string name="qs_samsung_smart_view">Smart View</string>
+    <string name="qs_samsung_mirror_screen">Duplicar pantalla</string>
+    <string name="qs_samsung_nearby_devices">Dispositivos cercanos</string>
+    <string name="qs_samsung_smart_things">SmartThings</string>
+    <string name="qs_samsung_device_control">Control de dispositivos</string>
+    <string name="qs_samsung_calls">Llamadas</string>
+    <string name="qs_samsung_messages">Mensajes</string>
+    <string name="qs_samsung_mobile_data">Datos móviles</string>
+    <string name="qs_samsung_ask_always">Preguntar siempre</string>
+    <string name="qs_samsung_no_sim">Sin tarjeta SIM</string>
+</resources>
