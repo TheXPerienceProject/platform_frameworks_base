@@ -219,6 +219,7 @@
     <string name="qs_samsung_smart_view">Smart View</string>
     <string name="qs_samsung_mirror_screen">Duplicar pantalla</string>
     <string name="qs_samsung_nearby_devices">Dispositivos cercanos</string>
+    <string name="qs_samsung_quick_share">Quick Share</string>
     <string name="qs_samsung_smart_things">SmartThings</string>
     <string name="qs_samsung_device_control">Control de dispositivos</string>
     <string name="qs_samsung_calls">Llamadas</string>
@@ -226,4 +227,21 @@
     <string name="qs_samsung_mobile_data">Datos móviles</string>
     <string name="qs_samsung_ask_always">Preguntar siempre</string>
     <string name="qs_samsung_no_sim">Sin tarjeta SIM</string>
+    <string name="qs_samsung_media_player">Reproductor multimedia</string>
+    <string name="qs_samsung_playing">Reproduciendo</string>
+    <string name="qs_samsung_paused">Pausado</string>
+    <string name="qs_samsung_tap_to_resume">Toca para reproducir</string>
+    <string name="qs_samsung_data_used">%1$s usados</string>
+    <string name="qs_samsung_panel_settings">Ajustes del panel</string>
+    <string name="qs_samsung_done">Listo</string>
+    <string name="qs_samsung_edit">Editar</string>
+    <string name="qs_samsung_touch_and_hold">Mantén presionado para cambiar el orden.</string>
+    <string name="qs_samsung_add_control">Añadir un control</string>
+    <string name="qs_samsung_this_phone">Este teléfono</string>
+    <string name="qs_samsung_media_output">Salida multimedia</string>
+    <string name="qs_samsung_sound">Sonido</string>
+    <string name="qs_samsung_vibrate">Vibración</string>
+    <string name="qs_samsung_mute">Silencio</string>
+    <string name="qs_samsung_dark_mode">Modo oscuro</string>
+    <string name="qs_samsung_drag_buttons_hint">Arrastra los botones aquí para añadirlos a esta área.</string>
 </resources>

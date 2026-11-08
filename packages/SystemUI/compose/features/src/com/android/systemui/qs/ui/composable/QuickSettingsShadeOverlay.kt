@@ -336,13 +336,29 @@ private fun ContentScope.QuickSettingsContainer(
                         rememberViewModel("QuickSettingsLayout") {
                             contentViewModel.toolbarViewModelFactory.create()
                         }
-                    val expandable = remember { Expandable() }
+                    val safeExpandable = remember {
+                        Expandable(
+                            object : com.android.systemui.animation.TransitionSource {
+                                override var isSourceVisible: Boolean = true
+                                override var onSourceVisibilityChanged: (Boolean) -> Unit = {}
+                                override fun dialogTransitionController(cuj: com.android.systemui.animation.DialogCuj?) = null
+                                override fun activityTransitionController(
+                                    launchCujType: Int?,
+                                    cookie: com.android.systemui.animation.ActivityTransitionAnimator.TransitionCookie?,
+                                    component: android.content.ComponentName?,
+                                    returnCujType: Int?,
+                                    isEphemeral: Boolean,
+                                ) = null
+                            }
+                        )
+                    }
                     SamsungQuickSettingsLayout(
                         containerViewModel = containerViewModel,
                         volumeSliderViewModel = contentViewModel.volumeSliderViewModel,
                         onEditClick = { containerViewModel.editModeViewModel.startEditing() },
-                        onPowerClick = { toolbarViewModel.powerButtonViewModel?.onClick?.invoke(expandable) },
-                        onSettingsClick = { toolbarViewModel.settingsButtonViewModel?.onClick?.invoke(expandable) },
+                        onPowerClick = { toolbarViewModel.powerButtonViewModel?.onClick?.invoke(safeExpandable) },
+                        onSettingsClick = { toolbarViewModel.settingsButtonViewModel?.onClick?.invoke(safeExpandable) },
+                        onDismissShade = contentViewModel::onScrimClicked,
                         modifier = modifier.sysuiResTag("quick_settings_panel"),
                     )
                 } else {
