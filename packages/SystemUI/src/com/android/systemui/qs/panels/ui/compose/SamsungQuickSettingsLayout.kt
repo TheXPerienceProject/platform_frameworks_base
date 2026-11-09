@@ -18,6 +18,7 @@ package com.android.systemui.qs.panels.ui.compose
 
 import android.app.UiModeManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -179,7 +180,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// Soft semi-transparent background adapting to Dark / Light theme (idéntico a la referencia One UI)
+// Surface container background adapting dynamically across Dark and Light themes per One UI design specifications.
 @Composable
 private fun containerBgColor(): Color {
     val isDark = isSystemInDarkTheme()
@@ -1123,14 +1124,14 @@ fun ContentScope.SamsungQuickSettingsLayout(
                             label = "MediaExpandTransition"
                         ) { expanded ->
                             if (expanded) {
-                                // Estado Expandido: 4x2 completo con visualización rica
+                                // Expanded State: Full 4x2 interactive card with dynamic waveforms and transport controls
                                 SamsungMediaPlayerExpandedCard(
                                     onToggleCollapse = toggleMediaExpand,
                                     isEditMode = isEditMode,
                                     onDismissShade = onDismissShade,
                                 )
                             } else {
-                                // Estado Compacto: Mediano (152dp)
+                                // Compact State: Half-width card (152dp height) alongside vertical brightness/volume sliders
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2925,6 +2926,71 @@ private fun launchMediaOutputDialog(context: Context, controller: android.media.
 }
 
 /**
+ * Resolves and launches the Quick Share (formerly Nearby Share) interface.
+ *
+ * Evaluation hierarchy:
+ * 1. Primary: GMS Quick Share settings intent ("com.google.android.gms.settings.SHARING")
+ *    which configures device visibility and nearby discovery.
+ * 2. Secondary: GMS SHARE_NEARBY intent with wildcard MIME type to satisfy
+ *    the static MIME filter declared by TransparentTrampolineActivity / MainActivity.
+ * 3. Tertiary: Direct component resolution targeting GMS SettingsMainActivity.
+ * 4. Fallback: Standard AOSP Bluetooth settings when GMS is unavailable or unresolvable.
+ */
+private fun launchQuickShareOrNearby(context: Context) {
+    val hasGms = try {
+        context.packageManager.getPackageInfo("com.google.android.gms", 0) != null
+    } catch (_: Exception) {
+        false
+    }
+    if (hasGms) {
+        // 1. Primary: Official Google Play Services Quick Share / Nearby Sharing Settings intent
+        val settingsIntent = Intent("com.google.android.gms.settings.SHARING").apply {
+            setPackage("com.google.android.gms")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (context.packageManager.resolveActivity(settingsIntent, 0) != null) {
+            try {
+                context.startActivity(settingsIntent)
+                return
+            } catch (_: Exception) {}
+        }
+
+        // 2. Secondary: SHARE_NEARBY action requiring wildcard MIME type (*/*) to match GMS intent filters
+        val shareNearbyIntent = Intent("com.google.android.gms.SHARE_NEARBY").apply {
+            type = "*/*"
+            setPackage("com.google.android.gms")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (context.packageManager.resolveActivity(shareNearbyIntent, 0) != null) {
+            try {
+                context.startActivity(shareNearbyIntent)
+                return
+            } catch (_: Exception) {}
+        }
+
+        // 3. Tertiary: Explicit ComponentName fallback for GMS SettingsMainActivity
+        try {
+            val directIntent = Intent().apply {
+                component = ComponentName("com.google.android.gms", "com.google.android.gms.nearby.sharing.main.SettingsMainActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (context.packageManager.resolveActivity(directIntent, 0) != null) {
+                context.startActivity(directIntent)
+                return
+            }
+        } catch (_: Exception) {}
+    }
+
+    // 4. Fallback: Route to AOSP Bluetooth settings when GMS is absent or unresolved
+    try {
+        context.startActivity(
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: Exception) {}
+}
+
+/**
  * Solid Dark Frosted Media Player Card with SquigglyProgress animated wave,
  * Dynamic Album Art Palette extraction (Vibrant, DarkMuted, LightVibrant glow),
  * and 28dp corner radius.
@@ -3094,7 +3160,7 @@ private fun SamsungMediaPlayerExpandedCard(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Top Row: Output device label ("Este teléfono") on left, "Media output" / Cast icon on right
+                // Top Row: Local audio device route label on the left, Media Output dialog trigger on the right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -3585,7 +3651,7 @@ private fun SamsungMediaPlayerCompactCard(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Top Row: Output device label ("Este teléfono") on left, Cast + Expand buttons on right
+                // Top Row: Local audio device route label on the left, Cast and card expansion toggles on the right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -3935,28 +4001,7 @@ private fun SamsungNearbyTile(
             .clip(ContainerRadius)
             .background(containerBgColor())
             .clickable {
-                val hasGms = try {
-                    context.packageManager.getPackageInfo("com.google.android.gms", 0) != null
-                } catch (_: Exception) {
-                    false
-                }
-                val intent = if (hasGms) {
-                    Intent("com.google.android.gms.nearby.sharing.ACTION_NEARBY_SHARING")
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                } else {
-                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                try {
-                    context.startActivity(intent)
-                } catch (e: Exception) {
-                    try {
-                        context.startActivity(
-                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    } catch (_: Exception) {}
-                }
+                launchQuickShareOrNearby(context)
                 onDismissShade?.invoke()
             }
             .padding(horizontal = 16.dp),
@@ -4101,28 +4146,7 @@ private fun SamsungNearbyHalfPill(
             .clip(PillRadius)
             .background(containerBgColor())
             .clickable {
-                val hasGms = try {
-                    context.packageManager.getPackageInfo("com.google.android.gms", 0) != null
-                } catch (_: Exception) {
-                    false
-                }
-                val intent = if (hasGms) {
-                    Intent("com.google.android.gms.nearby.sharing.ACTION_NEARBY_SHARING")
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                } else {
-                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                try {
-                    context.startActivity(intent)
-                } catch (e: Exception) {
-                    try {
-                        context.startActivity(
-                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    } catch (_: Exception) {}
-                }
+                launchQuickShareOrNearby(context)
                 onDismissShade?.invoke()
             }
             .padding(horizontal = 10.dp),

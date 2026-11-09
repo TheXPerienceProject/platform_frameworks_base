@@ -105,8 +105,8 @@ fun SamsungWaveProgressBar(
     val auroraPurple = 0xFF9C27B0.toInt()
     val auroraBlue = 0xFF2196F3.toInt()
 
-    // Fallback to Aurora colors if the extracted color lacks luminance
-    // If the color looks good, we'll mix the album's color with the Aurora to give it that “boreal” touch.
+    // Fallback to Aurora colors if the extracted color lacks sufficient luminance.
+    // When album art luminance is adequate, harmonize the extracted palette with Aurora secondary tones.
     val baseColor = if (finalLuminance < 0.25f) auroraPink else nativeAccent
 
     val colorLayer1 = remember(baseColor) {
