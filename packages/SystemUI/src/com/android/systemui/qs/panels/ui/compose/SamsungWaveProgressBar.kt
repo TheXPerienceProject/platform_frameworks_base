@@ -69,7 +69,7 @@ fun SamsungWaveProgressBar(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3000, easing = LinearEasing),
+            animation = tween(durationMillis = 6000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "WavePhase"
@@ -81,7 +81,9 @@ fun SamsungWaveProgressBar(
         label = "WaveHeightFraction"
     )
 
-    val wavePath = remember { Path() }
+    val wavePath1 = remember { Path() }
+    val wavePath2 = remember { Path() }
+    val wavePath3 = remember { Path() }
     val linePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND } }
     val fillPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
     val thumbPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
@@ -91,17 +93,31 @@ fun SamsungWaveProgressBar(
         val lum = ColorUtils.calculateLuminance(argb)
         if (lum < 0.2f) ColorUtils.blendARGB(argb, android.graphics.Color.WHITE, 0.4f) else argb
     }
+
     val nativeUnplayed = remember(unplayedLineColor) { unplayedLineColor.toArgb() }
     val nativeWhite = android.graphics.Color.WHITE
+
+    // Check album art luminance to determine Aurora fallback
+    val finalLuminance = ColorUtils.calculateLuminance(nativeAccent)
 
     // Aurora colors based on accent
     val auroraPink = 0xFFFF5277.toInt()
     val auroraPurple = 0xFF9C27B0.toInt()
     val auroraBlue = 0xFF2196F3.toInt()
 
-    val colorLayer1 = remember(nativeAccent) { ColorUtils.blendARGB(nativeAccent, auroraPink, 0.6f) }
-    val colorLayer2 = remember(nativeAccent) { ColorUtils.blendARGB(nativeAccent, auroraPurple, 0.6f) }
-    val colorLayer3 = remember(nativeAccent) { ColorUtils.blendARGB(nativeAccent, auroraBlue, 0.6f) }
+    // Fallback to Aurora colors if the extracted color lacks luminance
+    // If the color looks good, we'll mix the album's color with the Aurora to give it that “boreal” touch.
+    val baseColor = if (finalLuminance < 0.25f) auroraPink else nativeAccent
+
+    val colorLayer1 = remember(baseColor) {
+        if (finalLuminance < 0.25f) auroraPink else ColorUtils.blendARGB(baseColor, auroraPink, 0.4f)
+    }
+    val colorLayer2 = remember(baseColor) {
+        if (finalLuminance < 0.25f) auroraPurple else ColorUtils.blendARGB(baseColor, auroraPurple, 0.6f)
+    }
+    val colorLayer3 = remember(baseColor) {
+        if (finalLuminance < 0.25f) auroraBlue else ColorUtils.blendARGB(baseColor, auroraBlue, 0.8f)
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -127,11 +143,11 @@ fun SamsungWaveProgressBar(
                 linePaint.strokeWidth = 3.dp.toPx()
                 canvas.drawLine(thumbX, centerY, totalWidth, centerY, linePaint)
 
-                // 2. Aurora Wave
+                // 2. Aurora Wave (3 waves )
                 if (heightFraction > 0.01f && thumbX > 10.dp.toPx()) {
                     val maxWaveAmp = (size.height * 0.45f).coerceAtMost(16.dp.toPx())
                     
-                    // Gradient covers full width, not just thumbX, to avoid cuts
+                    // Gradient covers full width
                     val auroraShader = android.graphics.LinearGradient(
                         0f, centerY, totalWidth, centerY,
                         intArrayOf(colorLayer1, colorLayer2, colorLayer3),
@@ -141,20 +157,11 @@ fun SamsungWaveProgressBar(
                     fillPaint.shader = auroraShader
                     fillPaint.alpha = 220
 
-                    wavePath.reset()
-                    wavePath.moveTo(0f, centerY)
-                    val steps = 50
-                    for (i in 0..steps) {
-                        val t = i.toFloat() / steps
-                        val x = t * thumbX
-                        val envelope = sin(PI * t).toFloat()
-                        val wave = ((sin((t * 2.0 * PI * 1.5f) + phase) + 1.0) * 0.5).toFloat()
-                        val y = centerY - (wave * maxWaveAmp * envelope * heightFraction)
-                        wavePath.lineTo(x, y)
-                    }
-                    wavePath.lineTo(thumbX, centerY)
-                    wavePath.close()
-                    canvas.drawPath(wavePath, fillPaint)
+                    // Draw 3 layers of waves
+                    drawWaveLayer(canvas, wavePath1, fillPaint, thumbX, centerY, maxWaveAmp, 1.0f, phase, heightFraction)
+                    drawWaveLayer(canvas, wavePath2, fillPaint, thumbX, centerY, maxWaveAmp * 0.8f, 2.0f, -phase * 2f, heightFraction)
+                    drawWaveLayer(canvas, wavePath3, fillPaint, thumbX, centerY, maxWaveAmp * 0.6f, 1.4f, phase * 3f, heightFraction)
+
                     fillPaint.shader = null
                 }
 
@@ -173,10 +180,7 @@ fun SamsungWaveProgressBar(
     }
 }
 
-/**
- * Draws a filled sinusoidal wave above the baseline with sin(PI * t) envelope.
- */
-private fun drawFilledWave(
+private fun drawWaveLayer(
     canvas: android.graphics.Canvas,
     path: Path,
     paint: Paint,
@@ -185,13 +189,11 @@ private fun drawFilledWave(
     maxAmp: Float,
     freq: Float,
     phaseOffset: Float,
-    alpha: Int,
-    color: Int,
     heightFraction: Float,
 ) {
     path.reset()
     path.moveTo(0f, baseY)
-    val steps = 40
+    val steps = 50
     for (i in 0..steps) {
         val t = i.toFloat() / steps
         val x = t * endX
@@ -202,8 +204,5 @@ private fun drawFilledWave(
     }
     path.lineTo(endX, baseY)
     path.close()
-
-    paint.color = color
-    paint.alpha = (alpha * heightFraction).toInt().coerceIn(0, 255)
     canvas.drawPath(path, paint)
 }

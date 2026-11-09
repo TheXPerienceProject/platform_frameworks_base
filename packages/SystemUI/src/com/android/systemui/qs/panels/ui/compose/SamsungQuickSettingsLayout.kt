@@ -149,6 +149,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import kotlin.math.abs
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -2395,7 +2397,11 @@ private fun SamsungHorizontalBrightnessSlider(
         mutableFloatStateOf(if (maxVal > minVal) (currVal - minVal) / (maxVal - minVal) else 0.5f)
     }
 
-    val sliderFillColor = if (isDark) Color.White else Color(0xFF1E1E22)
+    val sliderFillColor = MaterialTheme.colorScheme.primary
+
+    val density = LocalDensity.current
+    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx()}
+
 
     BoxWithConstraints(
         modifier = modifier
@@ -2405,7 +2411,8 @@ private fun SamsungHorizontalBrightnessSlider(
             .draggable(
                 orientation = Orientation.Horizontal,
                 state = rememberDraggableState { deltaX ->
-                    val fractionDelta = deltaX / 220f
+                    // Use screen width to normalize drag sensitivity across devices
+                    val fractionDelta = deltaX / screenWidthPx
                     progress = (progress + fractionDelta).coerceIn(0f, 1f)
                     val newBrightness = (minVal + progress * (maxVal - minVal)).toInt()
                     coroutineScope.launch {
@@ -2480,7 +2487,10 @@ private fun SamsungVerticalBrightnessSlider(
         mutableFloatStateOf(if (maxVal > minVal) (currVal - minVal) / (maxVal - minVal) else 0.5f)
     }
 
-    val sliderFillColor = if (isDark) Color.White else MaterialTheme.colorScheme.primary
+    val sliderFillColor = MaterialTheme.colorScheme.primary
+
+    val density = LocalDensity.current
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx()}
 
     BoxWithConstraints(
         modifier = modifier
@@ -2489,8 +2499,9 @@ private fun SamsungVerticalBrightnessSlider(
             .draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { deltaY ->
-                    val deltaFraction = -deltaY / 120f
-                    progress = (progress + deltaFraction).coerceIn(0f, 1f)
+                    // We use the screen height to calculate the fraction
+                    val fractionDelta = -deltaY / screenHeightPx
+                    progress = (progress + fractionDelta).coerceIn(0f, 1f)
                     val newBrightness = (minVal + progress * (maxVal - minVal)).toInt()
                     coroutineScope.launch {
                         viewModel.onDrag(Drag.Dragging(GammaBrightness(newBrightness)))
@@ -2705,7 +2716,9 @@ private fun SamsungHorizontalVolumeSlider(
         )
     }
 
-    val sliderFillColor = if (isDark) Color.White else Color(0xFF1E1E22)
+    val sliderFillColor = MaterialTheme.colorScheme.primary
+    val density = LocalDensity.current
+    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
 
     BoxWithConstraints(
         modifier = modifier
@@ -2715,7 +2728,7 @@ private fun SamsungHorizontalVolumeSlider(
             .draggable(
                 orientation = Orientation.Horizontal,
                 state = rememberDraggableState { deltaX ->
-                    val fractionDelta = deltaX / 220f
+                    val fractionDelta = deltaX / screenWidthPx
                     progress = (progress + fractionDelta).coerceIn(0f, 1f)
                     val targetVol = (minVol + progress * (maxVol - minVol)).toInt()
                     if (targetVol != currentVol) {
@@ -2812,7 +2825,9 @@ private fun SamsungVerticalVolumeSlider(
         )
     }
 
-    val sliderFillColor = if (isDark) Color.White else MaterialTheme.colorScheme.primary
+    val sliderFillColor = MaterialTheme.colorScheme.primary
+    val density = LocalDensity.current
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
 
     BoxWithConstraints(
         modifier = modifier
@@ -2821,8 +2836,8 @@ private fun SamsungVerticalVolumeSlider(
             .draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { deltaY ->
-                    val deltaFraction = -deltaY / 120f
-                    progress = (progress + deltaFraction).coerceIn(0f, 1f)
+                    val fractionDelta = -deltaY / screenHeightPx
+                    progress = (progress + fractionDelta).coerceIn(0f, 1f)
                     val targetVol = (minVol + progress * (maxVol - minVol)).toInt()
                     if (targetVol != currentVol) {
                         currentVol = targetVol
@@ -3041,18 +3056,6 @@ private fun SamsungMediaPlayerExpandedCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(180.dp)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            lightVibrantColor.copy(alpha = 0.4f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width / 2, size.height / 2),
-                        radius = size.width * 0.8f
-                    )
-                )
-            }
     ) {
         Box(
             modifier = Modifier
@@ -3069,7 +3072,6 @@ private fun SamsungMediaPlayerExpandedCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(ContainerRadius)
-                        .blur(20.dp)
                 )
                 Box(
                     modifier = Modifier
@@ -3517,26 +3519,6 @@ private fun SamsungMediaPlayerCompactCard(
         modifier = modifier
             .fillMaxWidth()
             .height(152.dp)
-            .drawBehind {
-                if (albumArt != null) {
-                    drawIntoCanvas { canvas ->
-                        val glowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                            color = lightVibrantColor.copy(alpha = 0.35f).toArgb()
-                            style = android.graphics.Paint.Style.FILL
-                            maskFilter = BlurMaskFilter(20.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-                        }
-                        canvas.nativeCanvas.drawRoundRect(
-                            -2.dp.toPx(),
-                            -2.dp.toPx(),
-                            size.width + 2.dp.toPx(),
-                            size.height + 2.dp.toPx(),
-                            28.dp.toPx(),
-                            28.dp.toPx(),
-                            glowPaint
-                        )
-                    }
-                }
-            }
     ) {
         Box(
             modifier = Modifier
@@ -3581,7 +3563,6 @@ private fun SamsungMediaPlayerCompactCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(ContainerRadius)
-                        .blur(16.dp)
                 )
                 Box(
                     modifier = Modifier
@@ -3862,9 +3843,9 @@ private fun SamsungCastTile(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(68.dp)
             .clip(ContainerRadius)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)) 
+            .background(containerBgColor())
             .clickable {
                 val intent = Intent("android.settings.CAST_SETTINGS")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -3950,9 +3931,9 @@ private fun SamsungNearbyTile(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(68.dp)
             .clip(ContainerRadius)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)) 
+            .background(containerBgColor())
             .clickable {
                 val hasGms = try {
                     context.packageManager.getPackageInfo("com.google.android.gms", 0) != null
@@ -4051,7 +4032,7 @@ private fun SamsungSmartViewHalfPill(
         modifier = modifier
             .height(46.dp)
             .clip(PillRadius)
-            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f))
+            .background(containerBgColor())
             .clickable {
                 val intent = Intent("android.settings.CAST_SETTINGS")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -4118,7 +4099,7 @@ private fun SamsungNearbyHalfPill(
         modifier = modifier
             .height(46.dp)
             .clip(PillRadius)
-            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f))
+            .background(containerBgColor())
             .clickable {
                 val hasGms = try {
                     context.packageManager.getPackageInfo("com.google.android.gms", 0) != null
@@ -4216,7 +4197,7 @@ private fun SamsungSimManagerCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(68.dp)
             .clip(ContainerRadius)
             .background(containerBgColor())
             .clickable {
@@ -4268,13 +4249,13 @@ private fun SimCardItem(
     ) {
         Text(
             text = title,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
             text = subtitle,
-            fontSize = 9.sp,
+            fontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
