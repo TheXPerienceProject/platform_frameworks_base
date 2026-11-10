@@ -18,8 +18,20 @@
 
 package com.android.systemui.media.remedia.ui.compose
 
+import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.Log
 import android.view.ViewConfiguration
+import androidx.compose.runtime.produceState
+import androidx.core.graphics.drawable.toBitmap
+import androidx.palette.graphics.Palette
+import com.android.systemui.qs.panels.ui.compose.SamsungWaveProgressBar
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -654,6 +666,18 @@ private fun ContentScope.CardForegroundContent(
     modifier: Modifier = Modifier,
 ) {
     val viewModel = mediaViewModel.cards[cardIndex]
+    val albumArt: Bitmap? = remember(viewModel.background) {
+        val drawable = (viewModel.background as? Icon.Loaded)?.drawable
+        when (drawable) {
+            is BitmapDrawable -> drawable.bitmap
+            is Drawable -> try {
+                drawable.toBitmap()
+            } catch (_: Exception) {
+                null
+            }
+            else -> null
+        }
+    }
     Column(
         modifier =
             modifier
@@ -813,6 +837,8 @@ private fun ContentScope.CardForegroundContent(
                         isSeekBarVisible = true,
                         isLeftActionVisible = areActionsVisible,
                         isRightActionVisible = areActionsVisible,
+                        colorScheme = colorScheme,
+                        albumArt = albumArt,
                         modifier = Modifier.weight(1f),
                     )
 
@@ -1010,6 +1036,8 @@ private fun ContentScope.Navigation(
     isLeftActionVisible: Boolean,
     isRightActionVisible: Boolean,
     modifier: Modifier = Modifier,
+    colorScheme: AnimatedColorScheme? = null,
+    albumArt: Bitmap? = null,
 ) {
     when (viewModel) {
         is MediaNavigationViewModel.Showing -> {
@@ -1035,9 +1063,9 @@ private fun ContentScope.Navigation(
                 val interactionSource = remember { MutableInteractionSource() }
                 val colors =
                     colors(
-                        activeTrackColor = Color.White,
+                        activeTrackColor = colorScheme?.primary ?: Color.White,
                         inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                        thumbColor = Color.White,
+                        thumbColor = colorScheme?.primary ?: Color.White,
                     )
                 if (isSeekBarVisible) {
                     // To allow the seek bar slider to fade in and out, it's tagged as an element.
@@ -1052,6 +1080,27 @@ private fun ContentScope.Navigation(
                         val isEnabled = viewModel.onScrubChange != null
                         val velocityTracker = remember { VelocityTracker() }
                         val context = LocalContext.current
+                        val isWaveEnabled by produceState(initialValue = true, context) {
+                            val uri = Settings.System.getUriFor("qs_media_wave_progress")
+                            val resolver = context.contentResolver
+                            fun readSetting() =
+                                Settings.System.getIntForUser(
+                                    resolver,
+                                    "qs_media_wave_progress",
+                                    1,
+                                    UserHandle.USER_CURRENT,
+                                ) == 1
+
+                            value = readSetting()
+                            val observer =
+                                object : ContentObserver(Handler(Looper.getMainLooper())) {
+                                    override fun onChange(selfChange: Boolean) {
+                                        value = readSetting()
+                                    }
+                                }
+                            resolver.registerContentObserver(uri, false, observer)
+                            awaitDispose { resolver.unregisterContentObserver(observer) }
+                        }
                         val flingVelocity =
                             remember(context) {
                                 ViewConfiguration.get(context).scaledMinimumFlingVelocity * 10
@@ -1082,7 +1131,7 @@ private fun ContentScope.Navigation(
                             },
                             colors = colors,
                             thumb = {
-                                if (isEnabled) {
+                                if (isEnabled && !isWaveEnabled) {
                                     SeekBarThumb(
                                         interactionSource = interactionSource,
                                         colors = colors,
@@ -1095,6 +1144,8 @@ private fun ContentScope.Navigation(
                                     isSquiggly = viewModel.isSquiggly,
                                     colors = colors,
                                     isThumbEnabled = isEnabled,
+                                    isWaveEnabled = isWaveEnabled,
+                                    albumArt = albumArt,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             },
@@ -1229,6 +1280,8 @@ private fun SeekBarThumb(
 /**
  * Renders the track of the seek bar.
  *
+ * If [isWaveEnabled] is `true`, renders the One UI 9 inspired fluid Aurora wave.
+ *
  * If [isSquiggly] is `true`, the part to the left of the thumb will animate a squiggly line that
  * oscillates up and down. The [waveLength] and [amplitude] control the geometry of the squiggle and
  * the [waveSpeedDpPerSec] controls the speed by which it seems to "move" horizontally.
@@ -1240,10 +1293,34 @@ private fun SeekBarTrack(
     colors: SliderColors,
     isThumbEnabled: Boolean,
     modifier: Modifier = Modifier,
+    isWaveEnabled: Boolean = false,
+    albumArt: Bitmap? = null,
     waveLength: Dp = 20.dp,
     amplitude: Dp = 3.dp,
     waveSpeedDpPerSec: Dp = 8.dp,
 ) {
+    if (isWaveEnabled) {
+        val fallbackColor = MaterialTheme.colorScheme.primary
+        val vibrantColor = remember(albumArt, fallbackColor) {
+            if (albumArt != null) {
+                val palette = Palette.from(albumArt).generate()
+                val rgb = palette.vibrantSwatch?.rgb
+                if (rgb != null) Color(rgb) else fallbackColor
+            } else {
+                fallbackColor
+            }
+        }
+
+        SamsungWaveProgressBar(
+            progressFraction = sliderState.value,
+            isPlaying = isSquiggly,
+            modifier = modifier,
+            accentColor = vibrantColor,
+            unplayedLineColor = colors.inactiveTrackColor,
+        )
+        return
+    }
+
     // Animating the amplitude allows the squiggle to gradually grow to its full height or shrink
     // back to a flat line as needed.
     val animatedAmplitude by

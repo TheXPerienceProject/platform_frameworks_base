@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import kotlin.math.PI
@@ -59,7 +60,7 @@ import kotlin.math.sin
 fun SamsungWaveProgressBar(
     progressFraction: Float,
     isPlaying: Boolean,
-    onSeek: (Float) -> Unit,
+    onSeek: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
     accentColor: Color = Color(0xFFFF5277),
     unplayedLineColor: Color = Color(0x3DFFFFFF),
@@ -119,18 +120,40 @@ fun SamsungWaveProgressBar(
         if (finalLuminance < 0.25f) auroraBlue else ColorUtils.blendARGB(baseColor, auroraBlue, 0.8f)
     }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(44.dp)
+    val gestureModifier = if (onSeek != null) {
+        Modifier
             .pointerInput(Unit) {
                 detectTapGestures { offset -> onSeek((offset.x / size.width).coerceIn(0f, 1f)) }
             }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures { change, _ -> onSeek((change.position.x / size.width).coerceIn(0f, 1f)) }
-            },
+            }
+    } else {
+        Modifier
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .then(modifier)
+            .then(gestureModifier),
         contentAlignment = Alignment.CenterStart
     ) {
+        val density = LocalDensity.current
+        val totalWidthPx = with(density) { maxWidth.toPx() }
+        val centerYPx = with(density) { 20.dp.toPx() }
+
+        // Cache shader to avoid reallocations on each animation frame
+        val auroraShader = remember(totalWidthPx, centerYPx, colorLayer1, colorLayer2, colorLayer3) {
+            android.graphics.LinearGradient(
+                0f, centerYPx, totalWidthPx, centerYPx,
+                intArrayOf(colorLayer1, colorLayer2, colorLayer3),
+                floatArrayOf(0f, 0.5f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+        }
+
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawIntoCanvas { composeCanvas ->
                 val canvas = composeCanvas.nativeCanvas
@@ -143,21 +166,14 @@ fun SamsungWaveProgressBar(
                 linePaint.strokeWidth = 3.dp.toPx()
                 canvas.drawLine(thumbX, centerY, totalWidth, centerY, linePaint)
 
-                // 2. Aurora Wave (3 waves )
+                // 2. Aurora Wave (3 waves)
                 if (heightFraction > 0.01f && thumbX > 10.dp.toPx()) {
                     val maxWaveAmp = (size.height * 0.45f).coerceAtMost(16.dp.toPx())
-                    
-                    // Gradient covers full width
-                    val auroraShader = android.graphics.LinearGradient(
-                        0f, centerY, totalWidth, centerY,
-                        intArrayOf(colorLayer1, colorLayer2, colorLayer3),
-                        floatArrayOf(0f, 0.5f, 1f),
-                        android.graphics.Shader.TileMode.CLAMP
-                    )
+
                     fillPaint.shader = auroraShader
                     fillPaint.alpha = 220
 
-                    // Draw 3 layers of waves
+                    // Draw 3 layers of waves using fast LUT
                     drawWaveLayer(canvas, wavePath1, fillPaint, thumbX, centerY, maxWaveAmp, 1.0f, phase, heightFraction)
                     drawWaveLayer(canvas, wavePath2, fillPaint, thumbX, centerY, maxWaveAmp * 0.8f, 2.0f, -phase * 2f, heightFraction)
                     drawWaveLayer(canvas, wavePath3, fillPaint, thumbX, centerY, maxWaveAmp * 0.6f, 1.4f, phase * 3f, heightFraction)
@@ -180,6 +196,20 @@ fun SamsungWaveProgressBar(
     }
 }
 
+private const val TABLE_SIZE = 256
+private const val TWO_PI = (2.0 * PI).toFloat()
+private val SIN_TABLE = FloatArray(TABLE_SIZE) { i ->
+    sin(2.0 * PI * i / TABLE_SIZE).toFloat()
+}
+
+/** Fast lookup table approximation for sin(x) */
+private fun fastSin(x: Float): Float {
+    val normalized = (x / TWO_PI) % 1.0f
+    val wrapped = if (normalized < 0f) normalized + 1.0f else normalized
+    val index = (wrapped * TABLE_SIZE).toInt() and (TABLE_SIZE - 1)
+    return SIN_TABLE[index]
+}
+
 private fun drawWaveLayer(
     canvas: android.graphics.Canvas,
     path: Path,
@@ -193,12 +223,12 @@ private fun drawWaveLayer(
 ) {
     path.reset()
     path.moveTo(0f, baseY)
-    val steps = 50
+    val steps = 32
     for (i in 0..steps) {
         val t = i.toFloat() / steps
         val x = t * endX
-        val envelope = sin(PI * t).toFloat()
-        val wave = ((sin((t * 2.0 * PI * freq) + phaseOffset) + 1.0) * 0.5).toFloat()
+        val envelope = fastSin(PI.toFloat() * t)
+        val wave = ((fastSin((t * TWO_PI * freq) + phaseOffset) + 1.0f) * 0.5f)
         val y = baseY - (wave * maxAmp * envelope * heightFraction)
         path.lineTo(x, y)
     }

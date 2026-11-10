@@ -59,12 +59,28 @@ class SquigglyProgress : Drawable() {
     /* wave endpoint as percentage of bar when play position matches wave endpoint */
     private val matchedWaveEndpoint = 0.6f
 
+    private val auroraWaveRenderer by lazy { SamsungAuroraWaveRenderer() }
+
+    /**
+     * Whether to render the One UI 9 inspired fluid Aurora wave
+     * instead of the standard AOSP squiggly line.
+     */
+    var useSamsungWave: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateSelf()
+            }
+        }
+
     // Horizontal length of the sine wave
     var waveLength = 0f
     // Height of each peak of the sine wave
     var lineAmplitude = 0f
     // Line speed in px per second
     var phaseSpeed = 0f
+    // Screen display density for wave scaling
+    var density: Float = 3f
     // Progress stroke width, both for wave and solid line
     var strokeWidth = 0f
         set(value) {
@@ -138,6 +154,23 @@ class SquigglyProgress : Drawable() {
     }
 
     private fun drawTraced(canvas: Canvas) {
+        if (useSamsungWave) {
+            if (animate) {
+                invalidateSelf()
+            }
+            auroraWaveRenderer.draw(
+                canvas = canvas,
+                bounds = bounds,
+                progressFraction = (level / 10_000f).coerceIn(0f, 1f),
+                heightFraction = heightFraction,
+                isPlaying = animate,
+                tintColor = wavePaint.color,
+                unplayedColor = linePaint.color,
+                density = density,
+            )
+            return
+        }
+
         if (animate) {
             invalidateSelf()
             val now = SystemClock.uptimeMillis()
