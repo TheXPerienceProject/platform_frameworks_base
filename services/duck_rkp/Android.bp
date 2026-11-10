@@ -5,7 +5,7 @@ aidl_interface {
     vendor_available: true,
     stability: "vintf",
     owner: "xperience",
-    frozen: false,
+    frozen: true,
     versions_with_info: [{version: "1", imports: []}],
     backend: {
         java: {sdk_version: "system_current"},
