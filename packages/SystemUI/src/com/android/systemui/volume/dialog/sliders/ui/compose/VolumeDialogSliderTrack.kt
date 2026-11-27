@@ -29,7 +29,10 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -39,13 +42,34 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastFirst
+import com.android.internal.xperience.oneui.XpeOneUiConfig
 import kotlin.math.min
+
+@Composable
+fun rememberOneUiSeekBarEnabled(): State<Boolean> {
+    val context = LocalContext.current
+    val enabled = remember(context) {
+        mutableStateOf(XpeOneUiConfig.isSeekBarEnabled(context))
+    }
+    DisposableEffect(context) {
+        val listener = XpeOneUiConfig.OnConfigChangedListener {
+            enabled.value = XpeOneUiConfig.isSeekBarEnabled(context)
+        }
+        XpeOneUiConfig.addListener(listener)
+        enabled.value = XpeOneUiConfig.isSeekBarEnabled(context)
+        onDispose {
+            XpeOneUiConfig.removeListener(listener)
+        }
+    }
+    return enabled
+}
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -64,14 +88,19 @@ fun SliderTrack(
     inactiveTrackStartIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
     inactiveTrackEndIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
 ) {
+    val oneUiEnabled by rememberOneUiSeekBarEnabled()
+    val effectiveThumbTrackGapSize = if (oneUiEnabled) 0.dp else thumbTrackGapSize
+    val effectiveTrackCornerSize = if (oneUiEnabled) trackSize / 2 else trackCornerSize
+    val effectiveInsideCornerSize = if (oneUiEnabled) trackSize / 2 else trackInsideCornerSize
+
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val measurePolicy =
-        remember(sliderState, isRtl, isVertical, thumbTrackGapSize) {
+        remember(sliderState, isRtl, isVertical, effectiveThumbTrackGapSize) {
             TrackMeasurePolicy(
                 sliderState = sliderState,
                 shouldMirrorIcons = !isVertical && isRtl || isVertical,
                 isVertical = isVertical,
-                gapSize = thumbTrackGapSize,
+                gapSize = effectiveThumbTrackGapSize,
             )
         }
     Layout(
@@ -81,10 +110,10 @@ fun SliderTrack(
                 sliderState = sliderState,
                 colors = colors,
                 enabled = isEnabled,
-                trackCornerSize = trackCornerSize,
-                trackInsideCornerSize = trackInsideCornerSize,
+                trackCornerSize = effectiveTrackCornerSize,
+                trackInsideCornerSize = effectiveInsideCornerSize,
                 drawStopIndicator = null,
-                thumbTrackGapSize = thumbTrackGapSize,
+                thumbTrackGapSize = effectiveThumbTrackGapSize,
                 drawTick = { _, _ -> },
                 modifier =
                     Modifier.then(

@@ -18,8 +18,13 @@ package com.android.systemui.volume.panel.component.volume.ui.composable
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,8 +43,11 @@ import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,6 +62,7 @@ import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
 import com.android.systemui.volume.dialog.sliders.ui.compose.SliderTrack
+import com.android.systemui.volume.dialog.sliders.ui.compose.rememberOneUiSeekBarEnabled
 import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigsProvider
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.SliderState
 import com.android.systemui.volume.panel.component.volume.ui.composable.InternalDimensions.SliderTrackRoundedCorner
@@ -104,6 +113,17 @@ fun VolumeSlider(
                 // reserve the space for the slider to avoid excess resizing
                 Spacer(modifier = Modifier.weight(1f).height(dimensions.thumbHeight))
             } else {
+                val oneUiEnabled by rememberOneUiSeekBarEnabled()
+                val interactionSource = remember { MutableInteractionSource() }
+                val isDragged by interactionSource.collectIsDraggedAsState()
+                val oneUiScale by animateFloatAsState(
+                    targetValue = if (oneUiEnabled && isDragged) 1.045f else 1.0f,
+                    animationSpec = tween(
+                        durationMillis = 250,
+                        easing = CubicBezierEasing(0.33f, 0f, 0.2f, 1f),
+                    ),
+                    label = "oneUiPanelVolumeScale",
+                )
                 Slider(
                     value = state.value,
                     valueRange = state.valueRange,
@@ -112,6 +132,7 @@ fun VolumeSlider(
                     colors = materialSliderColors,
                     isEnabled = state.isEnabled,
                     stepDistance = state.step,
+                    interactionSource = interactionSource,
                     accessibilityParams =
                         AccessibilityParams(
                             contentDescription = state.a11yContentDescription,
@@ -167,13 +188,17 @@ fun VolumeSlider(
                         )
                     },
                     thumb = { sliderState, interactionSource ->
-                        SliderDefaults.Thumb(
-                            sliderState = sliderState,
-                            interactionSource = interactionSource,
-                            enabled = state.isEnabled,
-                            colors = materialSliderColors,
-                            thumbSize = DpSize(dimensions.thumbWidth, dimensions.thumbHeight),
-                        )
+                        if (oneUiEnabled) {
+                            Spacer(modifier = Modifier.size(1.dp))
+                        } else {
+                            SliderDefaults.Thumb(
+                                sliderState = sliderState,
+                                interactionSource = interactionSource,
+                                enabled = state.isEnabled,
+                                colors = materialSliderColors,
+                                thumbSize = DpSize(dimensions.thumbWidth, dimensions.thumbHeight),
+                            )
+                        }
                     },
                     haptics =
                         hapticsViewModelFactory?.let {
@@ -187,7 +212,14 @@ fun VolumeSlider(
                             )
                         } ?: Haptics.Disabled,
                     modifier =
-                        Modifier.weight(1f).height(dimensions.thumbHeight).sysuiResTag(state.label),
+                        Modifier.weight(1f)
+                            .height(dimensions.thumbHeight)
+                            .graphicsLayer {
+                                if (oneUiEnabled) {
+                                    scaleY = oneUiScale
+                                }
+                            }
+                            .sysuiResTag(state.label),
                 )
             }
             button?.invoke(this)

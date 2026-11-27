@@ -69,6 +69,7 @@ import android.view.inspector.InspectableProperty;
 import android.widget.RemoteViews.RemoteView;
 
 import com.android.internal.R;
+import com.android.internal.xperience.oneui.XpeOneUiSeekBarHelper;
 
 import java.text.NumberFormat;
 import java.time.Duration;
@@ -2158,6 +2159,10 @@ public class ProgressBar extends View {
      * Draws the progress bar track.
      */
     void drawTrack(Canvas canvas) {
+        if (!(this instanceof AbsSeekBar) && !mIndeterminate && mCurrentDrawable != null
+                && XpeOneUiSeekBarHelper.drawHorizontalProgressBar(this, canvas)) {
+            return;
+        }
         final Drawable d = mCurrentDrawable;
         if (d != null) {
             // Translate canvas so a indeterminate circular progress bar with padding

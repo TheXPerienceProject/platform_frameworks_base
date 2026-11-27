@@ -41,6 +41,7 @@ import android.view.inspector.InspectableProperty;
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.Preconditions;
+import com.android.internal.xperience.oneui.XpeOneUiSeekBarHelper;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -103,6 +104,8 @@ public abstract class AbsSeekBar extends ProgressBar {
     private List<Rect> mUserGestureExclusionRects = Collections.emptyList();
     private final List<Rect> mGestureExclusionRects = new ArrayList<>();
     private final Rect mThumbRect = new Rect();
+    private XpeOneUiSeekBarHelper mOneUiHelper;
+    private boolean mHasCustomThumb;
 
     public AbsSeekBar(Context context) {
         super(context);
@@ -124,8 +127,13 @@ public abstract class AbsSeekBar extends ProgressBar {
         saveAttributeDataForStyleable(context, R.styleable.SeekBar, attrs, a, defStyleAttr,
                 defStyleRes);
 
+        final int thumbRes = a.getResourceId(R.styleable.SeekBar_thumb, 0);
         final Drawable thumb = a.getDrawable(R.styleable.SeekBar_thumb);
         setThumb(thumb);
+        mHasCustomThumb = !XpeOneUiSeekBarHelper.isDefaultThumbResource(context, thumbRes);
+        if (!mHasCustomThumb) {
+            mOneUiHelper = new XpeOneUiSeekBarHelper(this);
+        }
 
         if (a.hasValue(R.styleable.SeekBar_thumbTintMode)) {
             mThumbBlendMode = Drawable.parseBlendMode(a.getInt(
@@ -187,6 +195,11 @@ public abstract class AbsSeekBar extends ProgressBar {
      * @param thumb Drawable representing the thumb
      */
     public void setThumb(Drawable thumb) {
+        if (mOneUiHelper != null && thumb != null) {
+            mHasCustomThumb = true;
+        } else if (mOneUiHelper != null && thumb == null) {
+            mHasCustomThumb = false;
+        }
         final boolean needUpdate;
         // This way, calling setThumb again with the same bitmap will result in
         // it recalcuating mThumbOffset (if for example it the bounds of the
@@ -824,7 +837,34 @@ public abstract class AbsSeekBar extends ProgressBar {
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (mOneUiHelper != null) {
+            mOneUiHelper.onAttachedToWindow();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (mOneUiHelper != null) {
+            mOneUiHelper.onDetachedFromWindow();
+        }
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    void onProgressRefresh(float scale, boolean fromUser, int progress) {
+        super.onProgressRefresh(scale, fromUser, progress);
+        if (mOneUiHelper != null && !mHasCustomThumb) {
+            mOneUiHelper.onProgressChanged(progress, getMin(), getMax(), fromUser);
+        }
+    }
+
+    @Override
     protected synchronized void onDraw(Canvas canvas) {
+        if (mOneUiHelper != null && !mHasCustomThumb && mOneUiHelper.onDraw(canvas)) {
+            return;
+        }
         super.onDraw(canvas);
         drawThumb(canvas);
     }
@@ -914,6 +954,9 @@ public abstract class AbsSeekBar extends ProgressBar {
     public boolean onTouchEvent(MotionEvent event) {
         if (!mIsUserSeekable || !isEnabled()) {
             return false;
+        }
+        if (mOneUiHelper != null && !mHasCustomThumb) {
+            mOneUiHelper.onTouchEvent(event);
         }
 
         switch (event.getAction()) {

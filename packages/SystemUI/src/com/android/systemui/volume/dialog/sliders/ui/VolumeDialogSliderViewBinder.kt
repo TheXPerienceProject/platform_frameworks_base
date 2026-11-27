@@ -17,9 +17,14 @@
 package com.android.systemui.volume.dialog.sliders.ui
 
 import android.view.View
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -30,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.Dp
@@ -44,6 +50,7 @@ import com.android.systemui.res.R
 import com.android.systemui.volume.dialog.domain.interactor.ExpandedAudioTileDetailsFeatureInteractor
 import com.android.systemui.volume.dialog.sliders.dagger.VolumeDialogSliderScope
 import com.android.systemui.volume.dialog.sliders.ui.compose.SliderTrack
+import com.android.systemui.volume.dialog.sliders.ui.compose.rememberOneUiSeekBarEnabled
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogOverscrollViewModel
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogSliderViewModel
 import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigsProvider
@@ -123,6 +130,13 @@ private fun VolumeDialogSlider(
     val collectedSliderStateModel by viewModel.state.collectAsStateWithLifecycle(null)
     val sliderStateModel = collectedSliderStateModel ?: return
     val interactionSource = remember { MutableInteractionSource() }
+    val oneUiEnabled by rememberOneUiSeekBarEnabled()
+    val isDragged by interactionSource.collectIsDraggedAsState()
+    val oneUiScale by animateFloatAsState(
+        targetValue = if (oneUiEnabled && isDragged) 1.05f else 1.0f,
+        animationSpec = tween(durationMillis = 250, easing = CubicBezierEasing(0.33f, 0f, 0.2f, 1f)),
+        label = "oneUiVolumeScale",
+    )
 
     LaunchedEffect(interactionSource) {
         interactionSource.interactions.collect {
@@ -198,17 +212,31 @@ private fun VolumeDialogSlider(
             )
         },
         thumb = { sliderState, interactions ->
-            SliderDefaults.Thumb(
-                sliderState = sliderState,
-                interactionSource = interactions,
-                enabled = !sliderStateModel.isDisabled,
-                colors = colors,
-                thumbSize = DpSize(dimensions.thumbWidth, dimensions.thumbHeight),
-            )
+            if (oneUiEnabled) {
+                Spacer(modifier = Modifier.size(1.dp))
+            } else {
+                SliderDefaults.Thumb(
+                    sliderState = sliderState,
+                    interactionSource = interactions,
+                    enabled = !sliderStateModel.isDisabled,
+                    colors = colors,
+                    thumbSize = DpSize(dimensions.thumbWidth, dimensions.thumbHeight),
+                )
+            }
         },
         accessibilityParams = AccessibilityParams(contentDescription = sliderStateModel.label),
         modifier =
-            modifier.pointerInput(Unit) {
+            modifier
+                .graphicsLayer {
+                    if (oneUiEnabled) {
+                        if (isVolumeDialogVertical) {
+                            scaleX = oneUiScale
+                        } else {
+                            scaleY = oneUiScale
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
                 coroutineScope {
                     val currentContext = currentCoroutineContext()
                     awaitPointerEventScope {
