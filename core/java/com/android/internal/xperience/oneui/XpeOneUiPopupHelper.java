@@ -112,12 +112,24 @@ public final class XpeOneUiPopupHelper {
         });
     }
 
+    private static boolean isExcludedDialogType(int windowType) {
+        return windowType == WindowManager.LayoutParams.TYPE_INPUT_METHOD
+                || windowType == WindowManager.LayoutParams.TYPE_VOICE_INTERACTION
+                || windowType == WindowManager.LayoutParams.TYPE_WALLPAPER
+                || windowType == WindowManager.LayoutParams.TYPE_PRESENTATION
+                || windowType == WindowManager.LayoutParams.TYPE_TOAST
+                || windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                || windowType == WindowManager.LayoutParams.TYPE_STATUS_BAR
+                || windowType == WindowManager.LayoutParams.TYPE_NAVIGATION_BAR;
+    }
+
     /**
      * Applies One UI 9 dialog / bottom-sheet animations and rounded window outline on {@link android.app.Dialog#show()}.
      */
     public static void applyDialogStyle(
             @Nullable Context context, @Nullable Window window, @NonNull WindowManager.LayoutParams lp) {
-        if (context == null || !XpeOneUiConfig.isPopupsEnabled(context)) {
+        if (context == null || isExcludedDialogType(lp.type)
+                || !XpeOneUiConfig.isPopupsEnabled(context)) {
             return;
         }
         if (isDefaultPlatformDialogStyle(context, lp.windowAnimations)) {
@@ -139,10 +151,14 @@ public final class XpeOneUiPopupHelper {
     }
 
     /**
-     * Applies subtle One UI 9 frosted window blur when cross-window blur is enabled on the device.
+     * Applies subtle One UI 9 frosted window blur only to modal dimmed dialogs when
+     * cross-window blur is enabled on the device.
      */
     private static void applyWindowBlur(
             @NonNull Context context, @NonNull Window window, @NonNull WindowManager.LayoutParams lp) {
+        if ((lp.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) == 0) {
+            return;
+        }
         final WindowManager wm = context.getSystemService(WindowManager.class);
         if (wm == null || !wm.isCrossWindowBlurEnabled()) {
             return;
