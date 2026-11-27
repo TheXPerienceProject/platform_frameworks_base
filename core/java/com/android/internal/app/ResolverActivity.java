@@ -126,6 +126,7 @@ import com.android.internal.app.chooser.TargetInfo;
 import com.android.internal.content.PackageMonitor;
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto;
+import com.android.internal.xperience.oneui.XpeOneUiPopupHelper;
 import com.android.internal.util.LatencyTracker;
 import com.android.internal.widget.DismissableView;
 import com.android.internal.widget.ResolverDrawerLayout;
@@ -431,6 +432,7 @@ public class ResolverActivity extends Activity implements
             List<ResolveInfo> rList, boolean supportsAlwaysUseOption) {
         setTheme(appliedThemeResId());
         super.onCreate(savedInstanceState);
+        XpeOneUiPopupHelper.applyBottomSheetActivityStyle(this);
 
         mHasSubclassSpecifiedResolutions = (rList != null);
 

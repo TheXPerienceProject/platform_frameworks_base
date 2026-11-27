@@ -18,6 +18,7 @@ package com.android.internal.xperience.oneui;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Outline;
 import android.graphics.drawable.Drawable;
@@ -132,6 +133,47 @@ public final class XpeOneUiPopupHelper {
                 final float radiusPx = DIALOG_CORNER_RADIUS_DP
                         * context.getResources().getDisplayMetrics().density;
                 ((GradientDrawable) bg.mutate()).setCornerRadius(radiusPx);
+            }
+            applyWindowBlur(context, window, lp);
+        }
+    }
+
+    /**
+     * Applies subtle One UI 9 frosted window blur when cross-window blur is enabled on the device.
+     */
+    private static void applyWindowBlur(
+            @NonNull Context context, @NonNull Window window, @NonNull WindowManager.LayoutParams lp) {
+        final WindowManager wm = context.getSystemService(WindowManager.class);
+        if (wm == null || !wm.isCrossWindowBlurEnabled()) {
+            return;
+        }
+        lp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+        final float density = context.getResources().getDisplayMetrics().density;
+        lp.setBlurBehindRadius(Math.round(10f * density));
+        window.setBackgroundBlurRadius(Math.round(18f * density));
+    }
+
+    /**
+     * Applies One UI 9 bottom-sheet activity open/close transitions and subtle behind-window
+     * frosted blur to translucent resolver/sheet activities.
+     */
+    public static void applyBottomSheetActivityStyle(@Nullable Activity activity) {
+        if (activity == null || !XpeOneUiConfig.isPopupsEnabled(activity)) {
+            return;
+        }
+        activity.overrideActivityTransition(
+                Activity.OVERRIDE_TRANSITION_OPEN, R.anim.xpe_oneui_bottom_sheet_enter, 0);
+        activity.overrideActivityTransition(
+                Activity.OVERRIDE_TRANSITION_CLOSE, 0, R.anim.xpe_oneui_bottom_sheet_exit);
+        final Window window = activity.getWindow();
+        if (window != null) {
+            final WindowManager.LayoutParams lp = window.getAttributes();
+            final WindowManager wm = activity.getSystemService(WindowManager.class);
+            if (wm != null && wm.isCrossWindowBlurEnabled()) {
+                final float density = activity.getResources().getDisplayMetrics().density;
+                lp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                lp.setBlurBehindRadius(Math.round(12f * density));
+                window.setAttributes(lp);
             }
         }
     }
