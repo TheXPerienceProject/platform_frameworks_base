@@ -71,7 +71,10 @@ public final class XpeOneUiSeekBarHelper implements XpeOneUiConfig.OnConfigChang
     private final Paint mThumbFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mThumbStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mThumbShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mTickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float mHaloAlpha = 0f;
+    private final ValueAnimator mHaloAnimator = new ValueAnimator();
 
     public XpeOneUiSeekBarHelper(@NonNull AbsSeekBar seekBar) {
         mSeekBar = seekBar;
@@ -97,6 +100,7 @@ public final class XpeOneUiSeekBarHelper implements XpeOneUiConfig.OnConfigChang
         mThumbStrokePaint.setStyle(Paint.Style.STROKE);
         mThumbStrokePaint.setStrokeWidth(mThumbStrokeWidth);
         mThumbShadowPaint.setStyle(Paint.Style.FILL);
+        mHaloPaint.setStyle(Paint.Style.FILL);
         mTickPaint.setStyle(Paint.Style.FILL);
 
         initAnimators();
@@ -112,6 +116,13 @@ public final class XpeOneUiSeekBarHelper implements XpeOneUiConfig.OnConfigChang
 
         mThumbAnimator.addUpdateListener(anim -> {
             mCurrentThumbRadius = (Float) anim.getAnimatedValue();
+            mSeekBar.invalidate();
+        });
+
+        mHaloAnimator.setDuration(200L);
+        mHaloAnimator.setInterpolator(XpeOneUiAnimUtils.SINE_IN_OUT_80);
+        mHaloAnimator.addUpdateListener(anim -> {
+            mHaloAlpha = (Float) anim.getAnimatedValue();
             mSeekBar.invalidate();
         });
 
@@ -132,6 +143,7 @@ public final class XpeOneUiSeekBarHelper implements XpeOneUiConfig.OnConfigChang
         XpeOneUiConfig.removeListener(this);
         mTrackAnimator.cancel();
         mThumbAnimator.cancel();
+        mHaloAnimator.cancel();
         mProgressAnimator.cancel();
     }
 
@@ -198,6 +210,10 @@ public final class XpeOneUiSeekBarHelper implements XpeOneUiConfig.OnConfigChang
                 pressed ? XpeOneUiAnimUtils.LINEAR : XpeOneUiAnimUtils.SINE_IN_OUT_90);
         mThumbAnimator.setFloatValues(mCurrentThumbRadius, pressed ? 0.0f : mThumbMaxRadius);
         mThumbAnimator.start();
+
+        if (mHaloAnimator.isRunning()) mHaloAnimator.cancel();
+        mHaloAnimator.setFloatValues(mHaloAlpha, pressed ? 1.0f : 0.0f);
+        mHaloAnimator.start();
     }
 
     public void onProgressChanged(int progress, int min, int max, boolean fromUser) {
@@ -309,13 +325,22 @@ public final class XpeOneUiSeekBarHelper implements XpeOneUiConfig.OnConfigChang
             }
         }
 
-        // Draw One UI morphing thumb (shrinks into swollen track on touch)
+        // Draw soft touch halo around thumb when pressed/dragged (matches One UI SeekBar showcase)
+        if (mHaloAlpha > 0.01f) {
+            final int haloBase = isDarkMode() ? 0x26FFFFFF : 0x1F000000;
+            mHaloPaint.setColor(withAlpha(haloBase,
+                    Math.round(Color.alpha(haloBase) * mHaloAlpha * (disabledAlpha / 255f))));
+            canvas.drawCircle(thumbX, centerY, 16.0f * mDensity, mHaloPaint);
+        }
+
+        // Draw One UI morphing thumb (dark/surface center in Dark Mode, white in Light Mode, accent ring)
         if (mCurrentThumbRadius > 0.4f) {
+            final int thumbCenterColor = resolveThumbCenterColor();
             mThumbShadowPaint.setColor(withAlpha(0x28000000, disabledAlpha));
             canvas.drawCircle(thumbX, centerY + 1.0f * mDensity,
                     mCurrentThumbRadius + mThumbStrokeWidth * 0.6f, mThumbShadowPaint);
 
-            mThumbFillPaint.setColor(withAlpha(0xFFFFFFFF, disabledAlpha));
+            mThumbFillPaint.setColor(withAlpha(thumbCenterColor, disabledAlpha));
             canvas.drawCircle(thumbX, centerY, mCurrentThumbRadius, mThumbFillPaint);
 
             mThumbStrokePaint.setColor(withAlpha(accentColor, disabledAlpha));
@@ -391,6 +416,16 @@ public final class XpeOneUiSeekBarHelper implements XpeOneUiConfig.OnConfigChang
         return resolveAccentFromContext(mContext, mSeekBar.getProgressTintList());
     }
 
+    private int resolveThumbCenterColor() {
+        TypedValue tv = new TypedValue();
+        if (mContext.getTheme().resolveAttribute(android.R.attr.colorBackground, tv, true)
+                && tv.type >= TypedValue.TYPE_FIRST_COLOR_INT
+                && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
+            return tv.data;
+        }
+        return isDarkMode() ? 0xFF1C1C1E : 0xFFFFFFFF;
+    }
+
     private static int resolveAccentFromContext(Context context, ColorStateList overrideTint) {
         if (overrideTint != null) {
             return overrideTint.getDefaultColor();
@@ -406,7 +441,11 @@ public final class XpeOneUiSeekBarHelper implements XpeOneUiConfig.OnConfigChang
                 && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
             return tv.data;
         }
-        return 0xFF3E91FF;
+        final boolean dark = (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        return context.getResources().getColor(
+                dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600,
+                context.getTheme());
     }
 
     private int resolveTrackBgColor() {

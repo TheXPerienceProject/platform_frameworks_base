@@ -97,7 +97,12 @@ public class XpeTipPopup {
         if (context.getTheme().resolveAttribute(android.R.attr.colorAccent, tv, true)) {
             return tv.data;
         }
-        return 0xFF3E91FF;
+        final boolean dark = (context.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        return context.getResources().getColor(
+                dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600,
+                context.getTheme());
     }
 
     public XpeTipPopup setMessage(@NonNull CharSequence message) {

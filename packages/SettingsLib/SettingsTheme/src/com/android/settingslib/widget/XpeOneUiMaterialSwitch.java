@@ -237,7 +237,11 @@ public class XpeOneUiMaterialSwitch extends MaterialSwitch {
                 && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
             return tv.data;
         }
-        return 0xFF3E91FF;
+        final boolean dark = (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        return getResources().getColor(
+                dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600,
+                getContext().getTheme());
     }
 
     private int resolveOffColor() {
