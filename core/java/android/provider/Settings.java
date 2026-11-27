@@ -7054,6 +7054,46 @@ public final class Settings {
         public static final String ADAPTIVE_PLAYBACK_TIMEOUT = "adaptive_playback_timeout";
 
         /**
+         * Master toggle for One UI 9 design animations and components.
+         *   0 = disabled
+         *   1 = enabled (default)
+         * @hide
+         */
+        public static final String XPE_ONEUI_DESIGN_MASTER = "xpe_oneui_design_master";
+
+        /**
+         * Toggle for One UI 9 popup, menu, dialog, tooltip, toast, and bottom sheet animations.
+         *   0 = disabled
+         *   1 = enabled (default)
+         * @hide
+         */
+        public static final String XPE_ONEUI_DESIGN_POPUPS = "xpe_oneui_design_popups";
+
+        /**
+         * Toggle for One UI 9 seekbars, progress bars, and volume sliders.
+         *   0 = disabled
+         *   1 = enabled (default)
+         * @hide
+         */
+        public static final String XPE_ONEUI_DESIGN_SEEKBAR = "xpe_oneui_design_seekbar";
+
+        /**
+         * Toggle for One UI 9 switches.
+         *   0 = disabled
+         *   1 = enabled (default)
+         * @hide
+         */
+        public static final String XPE_ONEUI_DESIGN_SWITCHES = "xpe_oneui_design_switches";
+
+        /**
+         * Toggle for One UI 9 recoil touch compression and elastic physics.
+         *   0 = disabled
+         *   1 = enabled (default)
+         * @hide
+         */
+        public static final String XPE_ONEUI_DESIGN_RECOIL = "xpe_oneui_design_recoil";
+
+        /**
          * IMPORTANT: If you add a new public settings you also have to add it to
          * PUBLIC_SETTINGS below. If the new setting is hidden you have to add
          * it to PRIVATE_SETTINGS below. Also add a validator that can validate

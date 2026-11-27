@@ -349,5 +349,10 @@ public class SystemSettingsValidators {
                 new InclusiveIntegerRangeValidator(80, 200));
         VALIDATORS.put(System.STATUS_BAR_DYNAMIC_ISLAND_HEIGHT_SCALE,
                 new InclusiveIntegerRangeValidator(70, 140));
+        VALIDATORS.put(System.XPE_ONEUI_DESIGN_MASTER, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(System.XPE_ONEUI_DESIGN_POPUPS, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(System.XPE_ONEUI_DESIGN_SEEKBAR, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(System.XPE_ONEUI_DESIGN_SWITCHES, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(System.XPE_ONEUI_DESIGN_RECOIL, BOOLEAN_VALIDATOR);
     }
 }
