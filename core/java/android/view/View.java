@@ -5418,6 +5418,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
      * Animator that automatically runs based on state changes.
      */
     private StateListAnimator mStateListAnimator;
+    private com.android.internal.xperience.oneui.XpeRecoilAnimator mXpeRecoilAnimator;
 
     /**
      * When this view has focus and the next focus is {@link #FOCUS_LEFT},
@@ -14718,6 +14719,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
 
         if (needsRefresh) {
             refreshDrawableState();
+            mXpeRecoilAnimator = com.android.internal.xperience.oneui.XpeOneUiViewRecoilHook
+                    .onPressedChanged(this, pressed, mXpeRecoilAnimator);
         }
         dispatchSetPressed(pressed);
     }

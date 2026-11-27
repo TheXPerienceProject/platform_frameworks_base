@@ -59,6 +59,7 @@ import android.view.inspector.InspectableProperty;
 import android.widget.RemoteViews.RemoteView;
 
 import com.android.internal.R;
+import com.android.internal.xperience.oneui.XpeOneUiSwitchHelper;
 
 /**
  * A Switch is a two-state toggle widget. Users can drag the switch "thumb" back
@@ -184,6 +185,7 @@ public class Switch extends CompoundButton {
     private Layout mOffLayout;
     private TransformationMethod2 mSwitchTransformationMethod;
     private ObjectAnimator mPositionAnimator;
+    private XpeOneUiSwitchHelper mOneUiHelper;
 
     @SuppressWarnings("hiding")
     private final Rect mTempRect = new Rect();
@@ -327,6 +329,7 @@ public class Switch extends CompoundButton {
         // Default state is derived from on/off-text, so state has to be updated when on/off-text
         // are updated.
         setDefaultStateDescription();
+        mOneUiHelper = new XpeOneUiSwitchHelper(this);
         setChecked(isChecked());
     }
 
@@ -1214,6 +1217,9 @@ public class Switch extends CompoundButton {
         mPositionAnimator = ObjectAnimator.ofFloat(this, THUMB_POS, targetPosition);
         mPositionAnimator.setDuration(THUMB_ANIMATION_DURATION);
         mPositionAnimator.setAutoCancel(true);
+        if (mOneUiHelper != null) {
+            mOneUiHelper.configureAnimator(mPositionAnimator);
+        }
         mPositionAnimator.start();
     }
 
@@ -1393,8 +1399,28 @@ public class Switch extends CompoundButton {
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (mOneUiHelper != null) {
+            mOneUiHelper.onAttachedToWindow();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (mOneUiHelper != null) {
+            mOneUiHelper.onDetachedFromWindow();
+        }
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (mOneUiHelper != null && mOneUiHelper.onDraw(
+                canvas, mThumbPosition, mSwitchLeft, mSwitchTop, mSwitchRight, mSwitchBottom)) {
+            return;
+        }
 
         final Rect padding = mTempRect;
         final Drawable trackDrawable = mTrackDrawable;
