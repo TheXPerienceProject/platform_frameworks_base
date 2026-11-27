@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The XPerience Project -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false">
+    <translate
+        android:duration="300"
+        android:fromYDelta="8%p"
+        android:interpolator="@interpolator/xpe_oneui_sine_out_80"
+        android:toYDelta="0" />
+    <scale
+        android:duration="300"
+        android:fromXScale="0.92"
+        android:fromYScale="0.92"
+        android:interpolator="@interpolator/xpe_oneui_sine_out_80"
+        android:pivotX="50%"
+        android:pivotY="100%"
+        android:toXScale="1.0"
+        android:toYScale="1.0" />
+    <alpha
+        android:duration="150"
+        android:interpolator="@interpolator/xpe_oneui_sine_out_80"
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0" />
+</set>

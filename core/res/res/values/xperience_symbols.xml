@@ -122,4 +122,35 @@
 
     <!-- Whether device has physical tri state switch -->
     <java-symbol type="bool" name="config_hasAlertSlider" />
+
+    <!-- XPerience One UI 9 Design Engine -->
+    <java-symbol type="interpolator" name="xpe_oneui_elastic_50_menu_popup" />
+    <java-symbol type="interpolator" name="xpe_oneui_sine_in_out_33" />
+    <java-symbol type="interpolator" name="xpe_oneui_sine_in_out_70" />
+    <java-symbol type="interpolator" name="xpe_oneui_sine_in_out_80" />
+    <java-symbol type="interpolator" name="xpe_oneui_sine_out_80" />
+    <java-symbol type="interpolator" name="xpe_oneui_dialog_exit" />
+
+    <java-symbol type="anim" name="xpe_oneui_popup_enter" />
+    <java-symbol type="anim" name="xpe_oneui_popup_exit" />
+    <java-symbol type="anim" name="xpe_oneui_popup_bottom_enter" />
+    <java-symbol type="anim" name="xpe_oneui_popup_bottom_exit" />
+    <java-symbol type="anim" name="xpe_oneui_dialog_enter" />
+    <java-symbol type="anim" name="xpe_oneui_dialog_exit" />
+    <java-symbol type="anim" name="xpe_oneui_bottom_sheet_enter" />
+    <java-symbol type="anim" name="xpe_oneui_bottom_sheet_exit" />
+    <java-symbol type="anim" name="xpe_oneui_toast_enter" />
+    <java-symbol type="anim" name="xpe_oneui_toast_exit" />
+    <java-symbol type="anim" name="xpe_oneui_tooltip_enter" />
+    <java-symbol type="anim" name="xpe_oneui_tooltip_exit" />
+
+    <java-symbol type="drawable" name="xpe_oneui_popup_background" />
+    <java-symbol type="drawable" name="xpe_oneui_dialog_background" />
+
+    <java-symbol type="style" name="Animation.XpeOneUi.PopupWindow" />
+    <java-symbol type="style" name="Animation.XpeOneUi.PopupWindow.Bottom" />
+    <java-symbol type="style" name="Animation.XpeOneUi.Dialog" />
+    <java-symbol type="style" name="Animation.XpeOneUi.BottomSheet" />
+    <java-symbol type="style" name="Animation.XpeOneUi.Toast" />
+    <java-symbol type="style" name="Animation.XpeOneUi.Tooltip" />
 </resources>

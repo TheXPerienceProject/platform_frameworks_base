@@ -61,6 +61,8 @@ import android.window.OnBackInvokedDispatcher;
 import android.window.WindowOnBackInvokedDispatcher;
 
 import com.android.internal.R;
+import com.android.internal.xperience.oneui.XpeOneUiConfig;
+import com.android.internal.xperience.oneui.XpeOneUiPopupHelper;
 
 import java.lang.ref.WeakReference;
 import java.util.List;
@@ -215,6 +217,8 @@ public class PopupWindow {
 
     private Transition mEnterTransition;
     private Transition mExitTransition;
+    private boolean mHasThemeTransition;
+    private boolean mHasThemeBackground;
     private Rect mEpicenterBounds;
 
     @UnsupportedAppUsage
@@ -353,6 +357,8 @@ public class PopupWindow {
         setEnterTransition(enterTransition);
         setExitTransition(exitTransition);
         setBackgroundDrawable(bg);
+        mHasThemeTransition = (enterTransition != null || exitTransition != null);
+        mHasThemeBackground = (bg != null);
     }
 
     /**
@@ -441,6 +447,7 @@ public class PopupWindow {
      */
     public void setEnterTransition(@Nullable Transition enterTransition) {
         mEnterTransition = enterTransition;
+        mHasThemeTransition = false;
     }
 
     /**
@@ -464,6 +471,7 @@ public class PopupWindow {
      */
     public void setExitTransition(@Nullable Transition exitTransition) {
         mExitTransition = exitTransition;
+        mHasThemeTransition = false;
     }
 
     /**
@@ -552,6 +560,7 @@ public class PopupWindow {
      */
     public void setBackgroundDrawable(Drawable background) {
         mBackground = background;
+        mHasThemeBackground = false;
 
         // If this is a StateListDrawable, try to find and store the drawable to be
         // used when the drop-down is placed above its anchor view, and the one to be
@@ -1495,6 +1504,8 @@ public class PopupWindow {
         if (mBackground != null) {
             mBackgroundView = createBackgroundView(mContentView);
             mBackgroundView.setBackground(mBackground);
+            XpeOneUiPopupHelper.applyPopupCornerOutline(
+                    mContext, mBackgroundView, mHasThemeBackground);
         } else {
             mBackgroundView = mContentView;
         }
@@ -1580,7 +1591,8 @@ public class PopupWindow {
 
         mWindowManager.addView(decorView, p);
 
-        if (mEnterTransition != null) {
+        if (mEnterTransition != null
+                && !(mHasThemeTransition && XpeOneUiConfig.isPopupsEnabled(mContext))) {
             decorView.requestEnterTransition(mEnterTransition);
         }
     }
@@ -1701,15 +1713,19 @@ public class PopupWindow {
 
     @UnsupportedAppUsage
     private int computeAnimationResource() {
+        final int resolved;
         if (mAnimationStyle == ANIMATION_STYLE_DEFAULT) {
             if (mIsDropdown) {
-                return mAboveAnchor
+                resolved = mAboveAnchor
                         ? com.android.internal.R.style.Animation_DropDownUp
                         : com.android.internal.R.style.Animation_DropDownDown;
+            } else {
+                resolved = 0;
             }
-            return 0;
+        } else {
+            resolved = mAnimationStyle;
         }
-        return mAnimationStyle;
+        return XpeOneUiPopupHelper.resolvePopupAnimationStyle(mContext, resolved, mAboveAnchor);
     }
 
     /**
@@ -2064,7 +2080,9 @@ public class PopupWindow {
         // can expect the OnAttachStateChangeListener to have been called prior
         // to executing this method, so we can rely on that instead.
         final Transition exitTransition = mExitTransition;
-        if (exitTransition != null && decorView.isLaidOut()
+        if (exitTransition != null
+                && !(mHasThemeTransition && XpeOneUiConfig.isPopupsEnabled(mContext))
+                && decorView.isLaidOut()
                 && (mIsAnchorRootAttached || mAnchorRoot == null)) {
             // The decor view is non-interactive and non-IME-focusable during exit transitions.
             final LayoutParams p = (LayoutParams) decorView.getLayoutParams();

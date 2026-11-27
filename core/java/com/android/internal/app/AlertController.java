@@ -65,6 +65,8 @@ import android.widget.TextView;
 import android.widget.flags.Flags;
 
 import com.android.internal.R;
+import com.android.internal.xperience.oneui.XpeOneUiPopupHelper;
+import com.android.internal.xperience.oneui.XpeRecoilAnimator;
 
 import java.lang.ref.WeakReference;
 
@@ -819,6 +821,7 @@ public class AlertController {
         int whichButtons = 0;
         mButtonPositive = (Button) buttonPanel.findViewById(R.id.button1);
         mButtonPositive.setOnClickListener(mButtonHandler);
+        XpeOneUiPopupHelper.attachRecoil(mButtonPositive, XpeRecoilAnimator.BUTTON_SCALE_RATIO);
 
         if (TextUtils.isEmpty(mButtonPositiveText)) {
             mButtonPositive.setVisibility(View.GONE);
@@ -830,6 +833,7 @@ public class AlertController {
 
         mButtonNegative = (Button) buttonPanel.findViewById(R.id.button2);
         mButtonNegative.setOnClickListener(mButtonHandler);
+        XpeOneUiPopupHelper.attachRecoil(mButtonNegative, XpeRecoilAnimator.BUTTON_SCALE_RATIO);
 
         if (TextUtils.isEmpty(mButtonNegativeText)) {
             mButtonNegative.setVisibility(View.GONE);
@@ -842,6 +846,7 @@ public class AlertController {
 
         mButtonNeutral = (Button) buttonPanel.findViewById(R.id.button3);
         mButtonNeutral.setOnClickListener(mButtonHandler);
+        XpeOneUiPopupHelper.attachRecoil(mButtonNeutral, XpeRecoilAnimator.BUTTON_SCALE_RATIO);
 
         if (TextUtils.isEmpty(mButtonNeutralText)) {
             mButtonNeutral.setVisibility(View.GONE);

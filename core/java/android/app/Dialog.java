@@ -67,6 +67,7 @@ import android.window.WindowOnBackInvokedDispatcher;
 import com.android.internal.R;
 import com.android.internal.app.WindowDecorActionBar;
 import com.android.internal.policy.PhoneWindow;
+import com.android.internal.xperience.oneui.XpeOneUiPopupHelper;
 
 import java.lang.ref.WeakReference;
 
@@ -341,6 +342,7 @@ public class Dialog implements DialogInterface, Window.Callback,
         }
 
         WindowManager.LayoutParams l = mWindow.getAttributes();
+        XpeOneUiPopupHelper.applyDialogStyle(mContext, mWindow, l);
         boolean restoreSoftInputMode = false;
         if ((l.softInputMode
                 & WindowManager.LayoutParams.SOFT_INPUT_IS_FORWARD_NAVIGATION) == 0) {

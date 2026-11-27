@@ -41,6 +41,7 @@ import android.view.accessibility.IAccessibilityManager;
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.ArrayUtils;
+import com.android.internal.xperience.oneui.XpeOneUiPopupHelper;
 
 import java.lang.ref.WeakReference;
 
@@ -147,7 +148,8 @@ public class ToastPresenter {
         params.height = WindowManager.LayoutParams.WRAP_CONTENT;
         params.width = WindowManager.LayoutParams.WRAP_CONTENT;
         params.format = PixelFormat.TRANSLUCENT;
-        params.windowAnimations = R.style.Animation_Toast;
+        params.windowAnimations = XpeOneUiPopupHelper.resolveToastAnimation(
+                mContext != null ? mContext.get() : null, R.style.Animation_Toast);
         params.type = WindowManager.LayoutParams.TYPE_TOAST;
         params.setFitInsetsIgnoringVisibility(true);
         params.setTitle(WINDOW_TITLE);
@@ -183,8 +185,12 @@ public class ToastPresenter {
                 (duration == Toast.LENGTH_LONG) ? LONG_DURATION_TIMEOUT : SHORT_DURATION_TIMEOUT;
         params.token = windowToken;
 
-        if (removeWindowAnimations && params.windowAnimations == R.style.Animation_Toast) {
+        if (removeWindowAnimations && (params.windowAnimations == R.style.Animation_Toast
+                || params.windowAnimations == R.style.Animation_XpeOneUi_Toast)) {
             params.windowAnimations = 0;
+        } else if (!removeWindowAnimations) {
+            params.windowAnimations = XpeOneUiPopupHelper.resolveToastAnimation(
+                    mContext != null ? mContext.get() : null, R.style.Animation_Toast);
         }
     }
 

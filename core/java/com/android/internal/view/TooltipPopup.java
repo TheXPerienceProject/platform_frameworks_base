@@ -27,6 +27,8 @@ import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
 import android.widget.TextView;
 
+import com.android.internal.xperience.oneui.XpeOneUiPopupHelper;
+
 public class TooltipPopup {
     private static final String TAG = "TooltipPopup";
 
@@ -67,6 +69,8 @@ public class TooltipPopup {
         }
 
         mMessageView.setText(tooltipText);
+        mLayoutParams.windowAnimations = XpeOneUiPopupHelper.resolveTooltipAnimation(
+                mContext, com.android.internal.R.style.Animation_Tooltip);
 
         computePosition(anchorView, anchorX, anchorY, fromTouch, mLayoutParams);
 

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 The XPerience Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <style name="Animation.XpeOneUi.PopupWindow" parent="Animation">
+        <item name="windowEnterAnimation">@anim/xpe_oneui_popup_enter</item>
+        <item name="windowExitAnimation">@anim/xpe_oneui_popup_exit</item>
+    </style>
+
+    <style name="Animation.XpeOneUi.PopupWindow.Bottom" parent="Animation">
+        <item name="windowEnterAnimation">@anim/xpe_oneui_popup_bottom_enter</item>
+        <item name="windowExitAnimation">@anim/xpe_oneui_popup_bottom_exit</item>
+    </style>
+
+    <style name="Animation.XpeOneUi.Dialog" parent="Animation">
+        <item name="windowEnterAnimation">@anim/xpe_oneui_dialog_enter</item>
+        <item name="windowExitAnimation">@anim/xpe_oneui_dialog_exit</item>
+    </style>
+
+    <style name="Animation.XpeOneUi.BottomSheet" parent="Animation">
+        <item name="windowEnterAnimation">@anim/xpe_oneui_bottom_sheet_enter</item>
+        <item name="windowExitAnimation">@anim/xpe_oneui_bottom_sheet_exit</item>
+    </style>
+
+    <style name="Animation.XpeOneUi.Toast" parent="Animation">
+        <item name="windowEnterAnimation">@anim/xpe_oneui_toast_enter</item>
+        <item name="windowExitAnimation">@anim/xpe_oneui_toast_exit</item>
+    </style>
+
+    <style name="Animation.XpeOneUi.Tooltip" parent="Animation">
+        <item name="windowEnterAnimation">@anim/xpe_oneui_tooltip_enter</item>
+        <item name="windowExitAnimation">@anim/xpe_oneui_tooltip_exit</item>
+    </style>
+</resources>
