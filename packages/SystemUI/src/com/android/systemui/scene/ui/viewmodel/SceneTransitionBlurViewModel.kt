@@ -29,6 +29,7 @@ import com.android.systemui.Flags.spatialModelBouncerPushback
 import com.android.systemui.communal.domain.interactor.CommunalSettingsInteractor
 import com.android.systemui.communal.shared.model.CommunalBackgroundType
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
+import com.android.systemui.keyguard.domain.interactor.DepthWallpaperController
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.shared.model.KeyguardState.AOD
@@ -48,6 +49,7 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import javax.inject.Named
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
@@ -67,6 +69,7 @@ constructor(
     private val blurConfig: BlurConfig,
     private val shadeInteractor: ShadeInteractor,
     private val deviceEntryInteractor: DeviceEntryInteractor,
+    private val depthWallpaperController: DepthWallpaperController,
     private val logger: BlurLogger,
 ) : HydratedActivatable(false) {
 
@@ -90,6 +93,12 @@ constructor(
             .map { it.to == DOZING || it.to == AOD || it.to == OFF }
             .hydratedStateOf(false)
 
+    private val isDepthWallpaperActive: Boolean
+        get() = depthWallpaperController.state.value.let { it.enabled && it.bitmap != null }
+
+    private var lastTransitionState: TransitionState? = null
+    private var lastTransitionProgress: Float = 0f
+
     override suspend fun onActivated() {
         blurChoreographer.registerOnBlurAppliedListener { blurEffect ->
             windowRootViewBlurInteractor.onBlurApplied(blurEffect.radius.toInt())
@@ -99,6 +108,15 @@ constructor(
             v("Applying blur requested by shade", it.radius, it.scale)
             applyBlur(it)
         }
+
+        depthWallpaperController.state
+            .map { it.enabled && it.bitmap != null }
+            .distinctUntilChanged()
+            .collect {
+                lastTransitionState?.let { st ->
+                    requestWindowBackgroundBlur(st, lastTransitionProgress)
+                }
+            }
     }
 
     override suspend fun onDeactivated() {
@@ -107,6 +125,8 @@ constructor(
     }
 
     fun requestWindowBackgroundBlur(transitionState: TransitionState, transitionProgress: Float) {
+        lastTransitionState = transitionState
+        lastTransitionProgress = transitionProgress
         val blurRadius =
             when (transitionState) {
                 is TransitionState.Idle -> transitionState.toBlurRadius()
@@ -173,7 +193,8 @@ constructor(
                             isDozingOrOff ||
                                 currentKeyguardState == AOD ||
                                 currentKeyguardState == DOZING ||
-                                currentKeyguardState == OFF
+                                currentKeyguardState == OFF ||
+                                isDepthWallpaperActive
                         ) {
                             blurConfig.minBlurRadiusPx
                         } else {

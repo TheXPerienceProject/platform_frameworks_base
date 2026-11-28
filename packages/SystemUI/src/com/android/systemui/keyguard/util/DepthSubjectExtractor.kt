@@ -105,20 +105,23 @@ object DepthSubjectExtractor {
             }
         }
         val avgBorderNoise = if (borderCount > 0) borderMean / borderCount else 0.08f
-        val floodThreshold = (avgBorderNoise * 2.35f + 0.14f).coerceIn(0.16f, 0.44f)
+        val floodThreshold = (avgBorderNoise * 1.75f + 0.11f).coerceIn(0.13f, 0.30f)
 
         // Geodesic BFS flood from top and upper-side borders
         val isBg = BooleanArray(w * h)
         val queue = IntArray(w * h)
         var head = 0
         var tail = 0
+        val centerMinX = (w * 0.22f).roundToInt()
+        val centerMaxX = (w * 0.78f).roundToInt()
+        val torsoStartY = (h * 0.36f).roundToInt()
 
         fun enqueueIfSeedBg(x: Int, y: Int) {
             val idx = y * w + x
             if (isBg[idx]) return
             val cyPenalty =
-                if (y > h * 0.42f && x in (w * 0.18f).toInt()..(w * 0.82f).toInt()) 0.08f else 0f
-            val cost = bgDist[idx] + edge[idx] * 0.65f + cyPenalty
+                if (y > torsoStartY && x in centerMinX..centerMaxX) 0.10f else 0f
+            val cost = bgDist[idx] + edge[idx] * 0.70f + cyPenalty
             if (cost <= floodThreshold) {
                 isBg[idx] = true
                 queue[tail++] = idx
@@ -129,7 +132,7 @@ object DepthSubjectExtractor {
             enqueueIfSeedBg(x, 0)
             enqueueIfSeedBg(x, 1)
         }
-        val sideSeedMaxY = (h * 0.72f).roundToInt()
+        val sideSeedMaxY = (h * 0.46f).roundToInt()
         for (y in 0 until sideSeedMaxY) {
             enqueueIfSeedBg(0, y)
             enqueueIfSeedBg(w - 1, y)
@@ -140,7 +143,10 @@ object DepthSubjectExtractor {
             if (isBg[nIdx]) return
             val stepColorJump =
                 abs(luma[nIdx] - prevL) + abs(rg[nIdx] - prevRg) + abs(by[nIdx] - prevBy)
-            val cost = bgDist[nIdx] * 0.78f + edge[nIdx] * 0.55f + stepColorJump * 0.65f
+            val torsoPenalty =
+                if (ny > torsoStartY && nx in centerMinX..centerMaxX) 0.08f else 0f
+            val cost =
+                bgDist[nIdx] * 0.78f + edge[nIdx] * 0.70f + stepColorJump * 0.75f + torsoPenalty
             if (cost <= floodThreshold) {
                 isBg[nIdx] = true
                 queue[tail++] = nIdx
@@ -160,6 +166,12 @@ object DepthSubjectExtractor {
             if (cy > 0) tryFlood(cx, cy - 1, prevL, prevRg, prevBy)
             if (cy + 1 < h) tryFlood(cx, cy + 1, prevL, prevRg, prevBy)
         }
+
+        // Remove tiny stray specks first so they cannot bridge during morphological closing,
+        // close narrow interior subject gaps (radius 2), then prune disconnected splinters.
+        pruneSmallForegroundComponents(w, h, isBg, minArea = max(16, (w * h) / 220), relativeRatio = 0f)
+        closeForegroundGaps(w, h, isBg, radius = 2)
+        pruneSmallForegroundComponents(w, h, isBg, minArea = max(24, (w * h) / 60), relativeRatio = 0.18f)
 
         // Convert to soft alpha mask (0..255) + 1 morphological majority smooth pass
         val alphaMask = IntArray(w * h)
@@ -224,6 +236,147 @@ object DepthSubjectExtractor {
         val result = Bitmap.createBitmap(outPixels, targetW, targetH, Bitmap.Config.ARGB_8888)
         argb.recycle()
         return result
+    }
+
+    private fun pruneSmallForegroundComponents(
+        w: Int,
+        h: Int,
+        isBg: BooleanArray,
+        minArea: Int,
+        relativeRatio: Float,
+    ) {
+        val n = w * h
+        val labels = IntArray(n)
+        val bfs = IntArray(n)
+        val areas = ArrayList<Int>(32)
+
+        for (start in 0 until n) {
+            if (isBg[start] || labels[start] != 0) continue
+            val lbl = areas.size + 1
+            var head = 0
+            var tail = 0
+            labels[start] = lbl
+            bfs[tail++] = start
+
+            while (head < tail) {
+                val curr = bfs[head++]
+                val cx = curr % w
+                val cy = curr / w
+
+                if (cx > 0) {
+                    val left = curr - 1
+                    if (!isBg[left] && labels[left] == 0) {
+                        labels[left] = lbl
+                        bfs[tail++] = left
+                    }
+                }
+                if (cx + 1 < w) {
+                    val right = curr + 1
+                    if (!isBg[right] && labels[right] == 0) {
+                        labels[right] = lbl
+                        bfs[tail++] = right
+                    }
+                }
+                if (cy > 0) {
+                    val up = curr - w
+                    if (!isBg[up] && labels[up] == 0) {
+                        labels[up] = lbl
+                        bfs[tail++] = up
+                    }
+                }
+                if (cy + 1 < h) {
+                    val down = curr + w
+                    if (!isBg[down] && labels[down] == 0) {
+                        labels[down] = lbl
+                        bfs[tail++] = down
+                    }
+                }
+            }
+            areas.add(tail)
+        }
+
+        if (areas.isEmpty()) return
+        var maxArea = 0
+        for (a in areas) {
+            if (a > maxArea) maxArea = a
+        }
+        val cutoff = max(minArea, (maxArea * relativeRatio).roundToInt())
+        for (i in 0 until n) {
+            val lbl = labels[i]
+            if (lbl > 0 && areas[lbl - 1] < cutoff) {
+                isBg[i] = true
+            }
+        }
+    }
+
+    private fun closeForegroundGaps(w: Int, h: Int, isBg: BooleanArray, radius: Int) {
+        val n = w * h
+        val tempA = BooleanArray(n)
+        val tempB = BooleanArray(n)
+
+        // Separable 2D dilation of foreground (!isBg)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                var anyFg = false
+                val startX = max(0, x - radius)
+                val endX = min(w - 1, x + radius)
+                for (nx in startX..endX) {
+                    if (!isBg[row + nx]) {
+                        anyFg = true
+                        break
+                    }
+                }
+                tempA[row + x] = anyFg
+            }
+        }
+        for (y in 0 until h) {
+            val startY = max(0, y - radius)
+            val endY = min(h - 1, y + radius)
+            val row = y * w
+            for (x in 0 until w) {
+                var anyFg = false
+                for (ny in startY..endY) {
+                    if (tempA[ny * w + x]) {
+                        anyFg = true
+                        break
+                    }
+                }
+                tempB[row + x] = anyFg
+            }
+        }
+
+        // Separable 2D erosion back to original contour size, preserving screen borders
+        for (y in 0 until h) {
+            val startY = max(0, y - radius)
+            val endY = min(h - 1, y + radius)
+            val row = y * w
+            for (x in 0 until w) {
+                var allFg = true
+                for (ny in startY..endY) {
+                    if (!tempB[ny * w + x]) {
+                        allFg = false
+                        break
+                    }
+                }
+                tempA[row + x] = allFg
+            }
+        }
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                var allFg = true
+                val startX = max(0, x - radius)
+                val endX = min(w - 1, x + radius)
+                for (nx in startX..endX) {
+                    if (!tempA[row + nx]) {
+                        allFg = false
+                        break
+                    }
+                }
+                isBg[row + x] = !allFg
+            }
+        }
     }
 
     private fun hasMeaningfulTransparency(bmp: Bitmap): Boolean {

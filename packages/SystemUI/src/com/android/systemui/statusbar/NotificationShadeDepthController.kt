@@ -44,6 +44,7 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.desktop.DesktopModeRepository
 import com.android.systemui.display.data.repository.FocusedDisplayRepository
 import com.android.systemui.dump.DumpManager
+import com.android.systemui.keyguard.domain.interactor.DepthWallpaperController
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
@@ -89,6 +90,7 @@ constructor(
     private val focusedDisplayRepository: FocusedDisplayRepository,
     @Application private val applicationScope: CoroutineScope,
     private val desktopModeRepository: DesktopModeRepository,
+    private val depthWallpaperController: DepthWallpaperController,
     dumpManager: DumpManager,
 ) : ShadeExpansionListener, Dumpable {
     companion object {
@@ -134,6 +136,7 @@ constructor(
     private var lastAppliedBlur = 0
 
     private var isHomeFocused = true
+    private var isDepthWallpaperActive = false
 
     val maxBlurRadiusPx = blurUtils.maxBlurRadius
 
@@ -278,9 +281,11 @@ constructor(
         var shadeRadius = max(combinedBlur, wakeAndUnlockBlurRadius)
 
         // --- XPE Mod: Apply base blur for the lockscreen ---
-        // Apply a static blur when on the Keyguard, ensuring it doesn't conflict with unlock animations
+        // Skip base lockscreen blur while Depth Wallpaper is active so the background
+        // stays sharp and matches the unblurred foreground subject layer without zoom.
         if (statusBarStateController.state == StatusBarState.KEYGUARD &&
-            !keyguardStateController.isKeyguardFadingAway) {
+            !keyguardStateController.isKeyguardFadingAway &&
+            !isDepthWallpaperActive) {
 
             // Adjust this ratio (0.0f to 1.0f) to set how strong the blur is on the lockscreen.
             // 0.6f is usually a good balance to keep the wallpaper visible but softly blurred.
@@ -513,6 +518,15 @@ constructor(
                 if (getNewWakeBlurRadius(prevDozeAmount) == wakeAndUnlockBlurRadius) {
                     // Update wake and unlock radius only if the previous value comes from wake-up.
                     updateWakeBlurRadius(prevDozeAmount)
+                }
+            }
+        }
+        applicationScope.launch {
+            depthWallpaperController.state.collect { dw ->
+                val active = dw.enabled && dw.bitmap != null
+                if (isDepthWallpaperActive != active) {
+                    isDepthWallpaperActive = active
+                    scheduleUpdate()
                 }
             }
         }

@@ -19,6 +19,7 @@ import android.os.ParcelFileDescriptor
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
+import android.view.WindowManager
 import androidx.compose.runtime.Immutable
 import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.dagger.SysUISingleton
@@ -191,12 +192,12 @@ constructor(
 
     private fun buildCacheKey(mode: Int, updatedTs: Long): String {
         return if (mode == MODE_CUSTOM) {
-            "custom_$updatedTs"
+            "v2_custom_$updatedTs"
         } else {
             val wm = WallpaperManager.getInstance(context)
             val lockId = wm.getWallpaperId(WallpaperManager.FLAG_LOCK)
             val sysId = wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM)
-            "auto_${lockId}_${sysId}_$updatedTs"
+            "v2_auto_${lockId}_${sysId}_$updatedTs"
         }
     }
 
@@ -216,17 +217,18 @@ constructor(
             }
         }
 
-        val sourceBitmap = if (mode == MODE_CUSTOM) {
-            decodeCustomSubject()
+        val (sourceBitmap, shouldRecycleSource) = if (mode == MODE_CUSTOM) {
+            decodeCustomSubject() to true
         } else {
             decodeLockscreenWallpaper()
-        } ?: return null
+        }
+        if (sourceBitmap == null) return null
 
-        val maxW = context.resources.displayMetrics.widthPixels.coerceIn(720, 1440)
+        val maxW = getFullDisplayWidth().coerceIn(720, 1440)
         val cutout = try {
             DepthSubjectExtractor.extractForegroundCutout(sourceBitmap, maxOutWidth = maxW)
         } finally {
-            if (!sourceBitmap.isRecycled) {
+            if (shouldRecycleSource && !sourceBitmap.isRecycled) {
                 sourceBitmap.recycle()
             }
         } ?: return null
@@ -253,8 +255,36 @@ constructor(
         }
     }
 
-    private fun decodeLockscreenWallpaper(): Bitmap? {
+    private fun getFullDisplayWidth(): Int {
+        val wmBounds = context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
+        return wmBounds?.width()?.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
+    }
+
+    /**
+     * Loads the exact cropped wallpaper bitmap rendered by ImageWallpaper:
+     * FLAG_LOCK when a dedicated lockscreen wallpaper exists, else FLAG_SYSTEM.
+     *
+     * Note: bitmaps returned by WallpaperManager.getBitmapAsUser may be shared in
+     * WallpaperManager's in-process cache, so we never recycle them (second return value = false).
+     */
+    private fun decodeLockscreenWallpaper(): Pair<Bitmap?, Boolean> {
         val wm = WallpaperManager.getInstance(context)
+        try {
+            val cropped =
+                wm.getBitmapAsUser(context.userId, false, WallpaperManager.FLAG_LOCK, false)
+                    ?: wm.getBitmapAsUser(
+                        context.userId,
+                        false,
+                        WallpaperManager.FLAG_SYSTEM,
+                        true,
+                    )
+            if (cropped != null && !cropped.isRecycled) {
+                return cropped to false
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to obtain cropped wallpaper bitmap", e)
+        }
+
         val pfd: ParcelFileDescriptor? = try {
             wm.getWallpaperFile(WallpaperManager.FLAG_LOCK)
                 ?: wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)
@@ -263,10 +293,10 @@ constructor(
             null
         }
         if (pfd != null) {
-            return pfd.use {
+            val decoded = pfd.use {
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, opts)
-                val maxW = context.resources.displayMetrics.widthPixels.coerceIn(720, 1440)
+                val maxW = getFullDisplayWidth().coerceIn(720, 1440)
                 val sampleSize = calculateInSampleSize(opts.outWidth, maxW)
                 val decodeOpts = BitmapFactory.Options().apply {
                     inSampleSize = sampleSize
@@ -274,12 +304,9 @@ constructor(
                 }
                 BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, decodeOpts)
             }
+            return decoded to true
         }
-        return try {
-            wm.getBitmapAsUser(context.userId, false, WallpaperManager.FLAG_LOCK, true)
-        } catch (_: Exception) {
-            null
-        }
+        return null to false
     }
 
     private fun calculateInSampleSize(rawWidth: Int, reqWidth: Int): Int {

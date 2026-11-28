@@ -17,6 +17,7 @@
 package com.android.systemui.keyguard.ui.composable.elements
 
 import android.content.Context
+import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,7 +55,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -300,32 +301,38 @@ private constructor(
         if (!dwState.enabled || overlayAlpha <= 0.01f) return
         val bitmap = dwState.bitmap ?: return
         val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
-        var originInRoot by remember { mutableStateOf(Offset.Zero) }
+        var originInWindow by remember { mutableStateOf(Offset.Zero) }
         val statusBarHeightPx =
             remember(context) {
                 com.android.internal.policy.SystemBarUtils.getStatusBarHeight(context).toFloat()
             }
+        val fullBounds =
+            remember(context) {
+                context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
+            }
 
         Canvas(
             modifier =
-                modifier.onGloballyPositioned { coords -> originInRoot = coords.positionInRoot() }
+                modifier.onGloballyPositioned { coords ->
+                    originInWindow = coords.positionInWindow()
+                }
         ) {
             val metrics = context.resources.displayMetrics
-            val screenW = metrics.widthPixels.toFloat()
-            val screenH = metrics.heightPixels.toFloat()
+            val screenW = (fullBounds?.width() ?: metrics.widthPixels).toFloat()
+            val screenH = (fullBounds?.height() ?: metrics.heightPixels).toFloat()
             val bw = imageBitmap.width.toFloat().coerceAtLeast(1f)
             val bh = imageBitmap.height.toFloat().coerceAtLeast(1f)
             val baseScale = max(screenW / bw, screenH / bh) * dwState.scale
             val drawnW = bw * baseScale
             val drawnH = bh * baseScale
 
-            val left = -originInRoot.x + (screenW - drawnW) / 2f + dwState.offsetXdp.dp.toPx()
-            val top = -originInRoot.y + (screenH - drawnH) / 2f + dwState.offsetYdp.dp.toPx()
+            val left = -originInWindow.x + (screenW - drawnW) / 2f + dwState.offsetXdp.dp.toPx()
+            val top = -originInWindow.y + (screenH - drawnH) / 2f + dwState.offsetYdp.dp.toPx()
 
-            val clipLeft = -originInRoot.x
-            val clipTop = (-originInRoot.y + statusBarHeightPx).coerceAtMost(0f)
+            val clipLeft = -originInWindow.x
+            val clipTop = (-originInWindow.y + statusBarHeightPx).coerceAtMost(0f)
             val clipRight = clipLeft + screenW
-            val clipBottom = size.height + 20.dp.toPx()
+            val clipBottom = size.height + 4.dp.toPx()
 
             clipRect(left = clipLeft, top = clipTop, right = clipRight, bottom = clipBottom) {
                 drawImage(
