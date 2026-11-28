@@ -42,4 +42,5 @@
     <string name="liquid_glass_widget_device">Dispositivo</string>
     <string name="liquid_glass_widget_focus">Enfoque</string>
     <string name="liquid_glass_widget_ready">Protegido</string>
+    <string name="liquid_glass_widget_battery_temp">Bat. %1$d°C</string>
 </resources>

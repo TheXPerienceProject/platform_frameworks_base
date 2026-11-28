@@ -43,6 +43,8 @@ import androidx.constraintlayout.widget.ConstraintSet.TOP
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
+import com.android.keyguard.KeyguardUpdateMonitor
+import com.android.keyguard.KeyguardUpdateMonitorCallback
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
@@ -50,6 +52,7 @@ import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.plugins.ActivityStarter
+import com.android.systemui.plugins.keyguard.data.model.WeatherData
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
@@ -98,6 +101,7 @@ constructor(
     private val batteryController: BatteryController,
     private val nextAlarmController: NextAlarmController,
     private val zenModeController: ZenModeController,
+    private val keyguardUpdateMonitor: KeyguardUpdateMonitor,
     private val activityStarter: ActivityStarter,
 ) : KeyguardSection() {
 
@@ -130,6 +134,7 @@ constructor(
     private var batteryCallback: BatteryController.BatteryStateChangeCallback? = null
     private var alarmCallback: NextAlarmController.NextAlarmChangeCallback? = null
     private var zenCallback: ZenModeController.Callback? = null
+    private var updateMonitorCallback: KeyguardUpdateMonitorCallback? = null
 
     private var rootCard: LinearLayout? = null
     private var battIconView: ImageView? = null
@@ -148,6 +153,7 @@ constructor(
     private var batteryEstimate: String? = null
     private var nextAlarmInfo: AlarmManager.AlarmClockInfo? = null
     private var zenMode: Int = Settings.Global.ZEN_MODE_OFF
+    private var weatherData: WeatherData? = null
 
     override fun addViews(constraintLayout: ConstraintLayout) {
         if (constraintLayout.findViewById<View>(widgetsViewId) != null) return
@@ -283,6 +289,16 @@ constructor(
         zenModeController.addCallback(zCb)
         zenMode = zenModeController.zen
 
+        val monCb = object : KeyguardUpdateMonitorCallback() {
+            override fun onWeatherDataChanged(data: WeatherData) {
+                weatherData = data
+                publishUiState()
+            }
+        }
+        updateMonitorCallback = monCb
+        keyguardUpdateMonitor.registerCallback(monCb)
+        weatherData = keyguardUpdateMonitor.lastWeatherData
+
         publishUiState()
     }
 
@@ -303,6 +319,11 @@ constructor(
     }
 
     fun openRightSlotTarget() {
+        val weatherAction = weatherData?.touchAction
+        if (zenMode == Settings.Global.ZEN_MODE_OFF && weatherAction != null) {
+            weatherAction.invoke(rootCard ?: View(context))
+            return
+        }
         activityStarter.postStartActivityDismissingKeyguard(
             Intent(AlarmClock.ACTION_SHOW_ALARMS),
             0,
@@ -384,6 +405,10 @@ constructor(
         zenCallback?.let {
             zenModeController.removeCallback(it)
             zenCallback = null
+        }
+        updateMonitorCallback?.let {
+            keyguardUpdateMonitor.removeCallback(it)
+            updateMonitorCallback = null
         }
     }
 
@@ -608,6 +633,7 @@ constructor(
             Date(),
         ).toString()
 
+        val weather = weatherData
         val rightIconRes: Int
         val rightTitle: String
         val rightSub: String
@@ -615,19 +641,45 @@ constructor(
             zenMode != Settings.Global.ZEN_MODE_OFF -> {
                 rightIconRes = R.drawable.ic_qs_dnd_on
                 rightTitle = context.getString(R.string.liquid_glass_widget_focus)
-                rightSub = dateStr
+                rightSub = if (weather != null) {
+                    val unit = if (weather.useCelsius) "C" else "F"
+                    val cond = weather.description.trim()
+                    if (cond.isNotEmpty()) "${weather.temperature}°$unit · $cond"
+                    else "${weather.temperature}°$unit"
+                } else {
+                    dateStr
+                }
+            }
+            weather != null -> {
+                val unit = if (weather.useCelsius) "C" else "F"
+                rightIconRes = mapWeatherIcon(weather.state)
+                rightTitle = "${weather.temperature}°$unit"
+                val cond = weather.description.trim()
+                val alarmStr = nextAlarmInfo?.let {
+                    val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+                    DateFormat.format(pattern, Date(it.triggerTime)).toString()
+                }
+                rightSub = listOfNotNull(
+                    cond.ifEmpty { null },
+                    alarmStr,
+                ).joinToString(" · ").ifEmpty { dateStr }
             }
             nextAlarmInfo != null -> {
                 val alarmMillis = nextAlarmInfo!!.triggerTime
                 val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
                 rightIconRes = R.drawable.ic_alarm
                 rightTitle = DateFormat.format(pattern, Date(alarmMillis)).toString()
-                rightSub = dateStr
+                val battTempStr = batteryTempC?.let {
+                    context.getString(R.string.liquid_glass_widget_battery_temp, it.roundToInt())
+                }
+                rightSub = listOfNotNull(dateStr, battTempStr).joinToString(" · ")
             }
             else -> {
                 rightIconRes = R.drawable.ic_alarm
                 rightTitle = dateStr
-                val tempText = batteryTempC?.let { "${it.roundToInt()}°C" }
+                val tempText = batteryTempC?.let {
+                    context.getString(R.string.liquid_glass_widget_battery_temp, it.roundToInt())
+                }
                 val est = batteryEstimate?.takeIf { it.isNotBlank() }
                 rightSub = listOfNotNull(tempText, est)
                     .joinToString(" · ")
@@ -646,6 +698,16 @@ constructor(
         )
         _uiState.value = state
         applyStateToLegacyViews(state)
+    }
+
+    private fun mapWeatherIcon(state: WeatherData.WeatherStateIcon): Int {
+        return when (state) {
+            WeatherData.WeatherStateIcon.SUNNY,
+            WeatherData.WeatherStateIcon.CLEAR_NIGHT,
+            WeatherData.WeatherStateIcon.MOSTLY_SUNNY,
+            WeatherData.WeatherStateIcon.MOSTLY_CLEAR_NIGHT -> R.drawable.sun
+            else -> R.drawable.cloud
+        }
     }
 
     private fun applyStateToLegacyViews(state: LiquidGlassWidgetsUiState) {

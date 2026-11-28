@@ -283,4 +283,5 @@
     <string name="liquid_glass_widget_device">Device</string>
     <string name="liquid_glass_widget_focus">Focus</string>
     <string name="liquid_glass_widget_ready">Protected</string>
+    <string name="liquid_glass_widget_battery_temp">Batt. %1$d°C</string>
 </resources>

@@ -370,6 +370,8 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
     BatteryStatus mBatteryStatus = null;
     @VisibleForTesting
     boolean mIncompatibleCharger;
+    @Nullable
+    private WeatherData mWeatherData = null;
 
     private StrongAuthTracker mStrongAuthTracker;
 
@@ -3572,6 +3574,14 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
     }
 
     /**
+     * @return the latest Smartspace weather data received, or null if none yet.
+     */
+    @Nullable
+    public WeatherData getLastWeatherData() {
+        return mWeatherData;
+    }
+
+    /**
      * @param data the weather data (temp, conditions, unit) for weather clock to use
      */
     public void sendWeatherData(WeatherData data) {
@@ -3581,6 +3591,7 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
 
     private void handleWeatherDataUpdate(WeatherData data) {
         Assert.isMainThread();
+        mWeatherData = data;
         for (int i = 0; i < mCallbacks.size(); i++) {
             KeyguardUpdateMonitorCallback cb = mCallbacks.get(i).get();
             if (cb != null) {
