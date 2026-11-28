@@ -35,4 +35,11 @@
     <string name="qs_samsung_mute">Silencio</string>
     <string name="qs_samsung_dark_mode">Modo oscuro</string>
     <string name="qs_samsung_drag_buttons_hint">Arrastra los botones aquí para añadirlos a esta área.</string>
+
+    <!-- Widgets Liquid Glass en pantalla de bloqueo -->
+    <string name="liquid_glass_widget_charging">Cargando</string>
+    <string name="liquid_glass_widget_plugged">Conectado</string>
+    <string name="liquid_glass_widget_device">Dispositivo</string>
+    <string name="liquid_glass_widget_focus">Enfoque</string>
+    <string name="liquid_glass_widget_ready">Protegido</string>
 </resources>

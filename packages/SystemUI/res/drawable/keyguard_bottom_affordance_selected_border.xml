@@ -28,4 +28,30 @@
           android:height="@dimen/keyguard_affordance_fixed_height"/>
     </shape>
   </item>
+
+  <item>
+    <layer-list>
+      <item>
+        <shape android:shape="oval">
+          <stroke
+              android:color="#52FFFFFF"
+              android:width="1.2dp"/>
+          <size
+              android:width="@dimen/keyguard_affordance_fixed_width"
+              android:height="@dimen/keyguard_affordance_fixed_height"/>
+        </shape>
+      </item>
+      <item
+          android:left="3dp"
+          android:top="3dp"
+          android:right="3dp"
+          android:bottom="3dp">
+        <shape android:shape="oval">
+          <stroke
+              android:color="#24FFFFFF"
+              android:width="0.75dp"/>
+        </shape>
+      </item>
+    </layer-list>
+  </item>
 </selector>

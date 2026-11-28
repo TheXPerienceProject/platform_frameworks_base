@@ -19,8 +19,11 @@ package com.android.systemui.keyguard.ui.binder
 
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.drawable.Animatable2
 import android.graphics.drawable.LayerDrawable
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.Size
 import android.view.View
 import android.view.ViewGroup
@@ -224,14 +227,19 @@ constructor(
         }
 
         view.isActivated = viewModel.isActivated
+        val useGlassShortcuts = isLiquidGlassShortcutsEnabled(view)
         view.drawable.setTint(
-            view.context.getColor(
-                if (viewModel.isActivated) {
-                    com.android.internal.R.color.materialColorOnPrimaryFixed
-                } else {
-                    com.android.internal.R.color.materialColorOnSurface
-                }
-            )
+            if (useGlassShortcuts && !viewModel.isActivated) {
+                Color.WHITE
+            } else {
+                view.context.getColor(
+                    if (viewModel.isActivated) {
+                        com.android.internal.R.color.materialColorOnPrimaryFixed
+                    } else {
+                        com.android.internal.R.color.materialColorOnSurface
+                    }
+                )
+            }
         )
         updateBackground(
             viewModel,
@@ -311,23 +319,40 @@ constructor(
             }
     }
 
+    private fun isLiquidGlassShortcutsEnabled(view: View): Boolean {
+        return try {
+            Settings.System.getIntForUser(
+                view.context.contentResolver,
+                "xpe_liquid_glass_shortcuts",
+                1,
+                UserHandle.USER_CURRENT,
+            ) == 1
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     private fun getBackgroundTintList(
         viewModel: KeyguardQuickAffordanceViewModel,
         view: View,
         isBlurSupported: Boolean,
     ): ColorStateList? {
         return if (!viewModel.isSelected) {
-            ColorStateList.valueOf(
-                view.context.getColor(
-                    if (viewModel.isActivated) {
-                        com.android.internal.R.color.materialColorPrimaryFixed
-                    } else if (enableLockscreenBlur() && isBlurSupported) {
-                        com.android.internal.R.color.customColorSurfaceEffect1
-                    } else {
-                        com.android.internal.R.color.materialColorSurfaceContainerHigh
-                    }
+            if (!viewModel.isActivated && isLiquidGlassShortcutsEnabled(view)) {
+                ColorStateList.valueOf(0x2EFFFFFF)
+            } else {
+                ColorStateList.valueOf(
+                    view.context.getColor(
+                        if (viewModel.isActivated) {
+                            com.android.internal.R.color.materialColorPrimaryFixed
+                        } else if (enableLockscreenBlur() && isBlurSupported) {
+                            com.android.internal.R.color.customColorSurfaceEffect1
+                        } else {
+                            com.android.internal.R.color.materialColorSurfaceContainerHigh
+                        }
+                    )
                 )
-            )
+            }
         } else {
             null
         }
