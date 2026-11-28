@@ -17,6 +17,7 @@
 package com.android.systemui.keyguard.ui.composable.elements
 
 import android.content.Context
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,23 +41,35 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ElementContentScope
 import com.android.systemui.customization.clocks.R as clocksR
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.keyguard.domain.interactor.DepthWallpaperController
 import com.android.systemui.keyguard.ui.view.layout.sections.LiquidGlassWidgetsSection
 import com.android.systemui.keyguard.ui.view.layout.sections.LiquidGlassWidgetsUiState
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
@@ -72,6 +85,8 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenSc
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import javax.inject.Inject
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 @SysUISingleton
 /** Provides default clock regions, if not overridden by the clock itself */
@@ -80,18 +95,25 @@ private constructor(
     @ShadeDisplayAware private val context: Context,
     private val keyguardClockViewModel: KeyguardClockViewModel,
     private val liquidGlassWidgetsSectionProvider: (() -> LiquidGlassWidgetsSection)?,
+    private val depthWallpaperControllerProvider: (() -> DepthWallpaperController)?,
 ) : LockscreenElementProvider {
     @Inject
     constructor(
         @ShadeDisplayAware context: Context,
         keyguardClockViewModel: KeyguardClockViewModel,
         liquidGlassWidgetsSection: LiquidGlassWidgetsSection,
-    ) : this(context, keyguardClockViewModel, { liquidGlassWidgetsSection })
+        depthWallpaperController: DepthWallpaperController,
+    ) : this(
+        context,
+        keyguardClockViewModel,
+        { liquidGlassWidgetsSection },
+        { depthWallpaperController },
+    )
 
     constructor(
         context: Context,
         keyguardClockViewModel: KeyguardClockViewModel,
-    ) : this(context, keyguardClockViewModel, null)
+    ) : this(context, keyguardClockViewModel, null, null)
     override val elements: List<LockscreenElement> by lazy {
         listOf(SmallClockRegionElement(), LargeClockRegionElement())
     }
@@ -120,21 +142,26 @@ private constructor(
                     modifier = Modifier.padding(top = clockTopPadding),
                 ) {
                     with(LocalDensity.current) {
-                        LockscreenElement(
-                            Clock.Small,
-                            Modifier.padding(horizontal = clockXPadding)
-                                .widthIn(min = clockBounds.width.toDp())
-                                .heightIn(
-                                    min = clockBounds.height.toDp(),
-                                    max = dimensionResource(clocksR.dimen.small_clock_height),
-                                ),
-                        )
+                        Box(
+                            modifier =
+                                Modifier.padding(horizontal = clockXPadding)
+                                    .widthIn(min = clockBounds.width.toDp())
+                                    .heightIn(
+                                        min = clockBounds.height.toDp(),
+                                        max = dimensionResource(clocksR.dimen.small_clock_height),
+                                    )
+                        ) {
+                            LockscreenElement(Clock.Small, Modifier.zIndex(0f))
+                            depthWallpaperControllerProvider?.invoke()?.let { dw ->
+                                DepthWallpaperOverlay(dw, Modifier.matchParentSize().zIndex(1f))
+                            }
+                        }
                     }
 
                     if (!shouldDateWeatherBeBelowSmallClock) {
                         LockscreenElement(
                             Smartspace.DWA.SmallClock.Column,
-                            Modifier.padding(horizontal = smartspaceXPadding),
+                            Modifier.zIndex(2f).padding(horizontal = smartspaceXPadding),
                         )
                     }
                 }
@@ -142,11 +169,11 @@ private constructor(
                 if (shouldDateWeatherBeBelowSmallClock) {
                     LockscreenElement(
                         Smartspace.DWA.SmallClock.Row,
-                        Modifier.padding(horizontal = smartspaceXPadding),
+                        Modifier.zIndex(2f).padding(horizontal = smartspaceXPadding),
                     )
                 }
 
-                LockscreenElement(Smartspace.Cards)
+                LockscreenElement(Smartspace.Cards, Modifier.zIndex(2f))
             }
         }
     }
@@ -178,7 +205,7 @@ private constructor(
                 Column(
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.Top,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().zIndex(2f),
                 ) {
                     if (!shouldDateWeatherBeBelowLargeClock) {
                         Box(
@@ -208,17 +235,24 @@ private constructor(
                             dimensionResource(R.dimen.smartspace_padding_vertical),
                             Alignment.CenterVertically,
                         ),
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier.fillMaxWidth().weight(1f).zIndex(0f),
                 ) {
                     with(LocalDensity.current) {
-                        LockscreenElement(
-                            Clock.Large,
-                            Modifier.widthIn(min = clockBounds.width.toDp())
-                                .heightIn(min = clockBounds.height.toDp()),
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier =
+                                Modifier.zIndex(0f)
+                                    .widthIn(min = clockBounds.width.toDp())
+                                    .heightIn(min = clockBounds.height.toDp()),
+                        ) {
+                            LockscreenElement(Clock.Large, Modifier.zIndex(0f))
+                            depthWallpaperControllerProvider?.invoke()?.let { dw ->
+                                DepthWallpaperOverlay(dw, Modifier.matchParentSize().zIndex(1f))
+                            }
+                        }
                     }
                     if (shouldDateWeatherBeBelowLargeClock) {
-                        LockscreenElement(Smartspace.DWA.LargeClock.Below)
+                        LockscreenElement(Smartspace.DWA.LargeClock.Below, Modifier.zIndex(2f))
                     }
                     liquidGlassWidgetsSectionProvider?.invoke()?.let { section ->
                         LiquidGlassWidgetsCardSlot(section)
@@ -247,12 +281,61 @@ private constructor(
             onBatteryClick = { section.openBatterySettings() },
             onRightClick = { section.openRightSlotTarget() },
             modifier =
-                Modifier.padding(top = 6.dp, start = 16.dp, end = 16.dp)
+                Modifier.zIndex(2f)
+                    .padding(top = 6.dp, start = 16.dp, end = 16.dp)
                     .widthIn(max = 328.dp)
                     .fillMaxWidth()
                     .burnInAware(isClock = false)
                     .nonAuthUI(),
         )
+    }
+
+    @Composable
+    private fun DepthWallpaperOverlay(
+        controller: DepthWallpaperController,
+        modifier: Modifier = Modifier,
+    ) {
+        val dwState by controller.state.collectAsStateWithLifecycle()
+        val overlayAlpha by controller.overlayAlpha.collectAsStateWithLifecycle(initialValue = 0f)
+        if (!dwState.enabled || overlayAlpha <= 0.01f) return
+        val bitmap = dwState.bitmap ?: return
+        val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+        var originInRoot by remember { mutableStateOf(Offset.Zero) }
+        val statusBarHeightPx =
+            remember(context) {
+                com.android.internal.policy.SystemBarUtils.getStatusBarHeight(context).toFloat()
+            }
+
+        Canvas(
+            modifier =
+                modifier.onGloballyPositioned { coords -> originInRoot = coords.positionInRoot() }
+        ) {
+            val metrics = context.resources.displayMetrics
+            val screenW = metrics.widthPixels.toFloat()
+            val screenH = metrics.heightPixels.toFloat()
+            val bw = imageBitmap.width.toFloat().coerceAtLeast(1f)
+            val bh = imageBitmap.height.toFloat().coerceAtLeast(1f)
+            val baseScale = max(screenW / bw, screenH / bh) * dwState.scale
+            val drawnW = bw * baseScale
+            val drawnH = bh * baseScale
+
+            val left = -originInRoot.x + (screenW - drawnW) / 2f + dwState.offsetXdp.dp.toPx()
+            val top = -originInRoot.y + (screenH - drawnH) / 2f + dwState.offsetYdp.dp.toPx()
+
+            val clipLeft = -originInRoot.x
+            val clipTop = (-originInRoot.y + statusBarHeightPx).coerceAtMost(0f)
+            val clipRight = clipLeft + screenW
+            val clipBottom = size.height + 20.dp.toPx()
+
+            clipRect(left = clipLeft, top = clipTop, right = clipRight, bottom = clipBottom) {
+                drawImage(
+                    image = imageBitmap,
+                    dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                    dstSize = IntSize(drawnW.roundToInt(), drawnH.roundToInt()),
+                    alpha = overlayAlpha,
+                )
+            }
+        }
     }
 
     @Composable
