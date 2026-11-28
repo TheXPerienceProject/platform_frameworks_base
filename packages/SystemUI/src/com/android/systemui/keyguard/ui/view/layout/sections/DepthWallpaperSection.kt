@@ -22,7 +22,6 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.keyguard.domain.interactor.DepthWallpaperController
 import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.lifecycle.repeatWhenAttached
-import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import javax.inject.Inject
@@ -101,7 +100,10 @@ constructor(
             connect(depthViewId, START, PARENT_ID, START)
             connect(depthViewId, END, PARENT_ID, END)
             connect(depthViewId, TOP, PARENT_ID, TOP)
-            connect(depthViewId, BOTTOM, ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE, BOTTOM)
+            // Must span the FULL screen: the cutout is a display-sized crop of the wallpaper, so
+            // any smaller box (e.g. ending at the clock) rescales/crops it differently from the
+            // wallpaper underneath and produces flat clipped edges + ghost outlines.
+            connect(depthViewId, BOTTOM, PARENT_ID, BOTTOM)
             setVisibilityMode(depthViewId, ConstraintSet.VISIBILITY_MODE_IGNORE)
         }
     }

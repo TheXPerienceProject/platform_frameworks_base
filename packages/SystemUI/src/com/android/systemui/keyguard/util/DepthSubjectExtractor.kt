@@ -8,6 +8,8 @@ package com.android.systemui.keyguard.util
 import android.graphics.Bitmap
 import android.graphics.Color
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -19,13 +21,24 @@ import kotlin.math.sqrt
  * Tuned for mid/low-tier SoCs (e.g. SM8350):
  * - If [source] already carries an alpha mask (e.g. user-supplied transparent PNG),
  *   it returns a trimmed hardware-safe scaled copy untouched.
- * - Otherwise runs a fast single-shot (~40ms) border-seeded geodesic saliency flood
- *   on a 220px mask and applies a bilinear anti-aliased edge feather into ARGB_8888.
+ * - Otherwise runs a fast border-seeded geodesic saliency flood on a 220px mask, then
+ *   upsamples the mask to full resolution with a joint-bilateral filter guided by the
+ *   full-resolution image, so the matte edge snaps to real image edges instead of showing the
+ *   220px grid (stair-steps / halos).
+ *
+ * Limitation: this is a color/edge heuristic, not a learned matte. It cannot match iOS on
+ * low-contrast subjects (white shirt on white wall, hair, etc.). See notes in the PR/chat about
+ * plugging a TFLite segmenter behind this same function.
  */
 object DepthSubjectExtractor {
 
     private const val WORK_WIDTH = 220
     private const val BORDER_SAMPLE_CLUSTERS = 6
+
+    // Joint-bilateral upsampling. Spatial sigma is in low-res pixels, range sigma in the same
+    // (luma + chroma, L1) units used by the flood.
+    private const val JBU_SPATIAL_SIGMA = 0.75f
+    private const val JBU_RANGE_SIGMA = 0.08f
 
     fun extractForegroundCutout(source: Bitmap, maxOutWidth: Int = 1080): Bitmap? {
         if (source.width < 32 || source.height < 32 || source.isRecycled) return null
@@ -34,13 +47,14 @@ object DepthSubjectExtractor {
         val scale = targetW.toFloat() / source.width.toFloat()
         val targetH = (source.height * scale).roundToInt().coerceAtLeast(120)
 
-        val scaled = if (source.width != targetW || source.height != targetH) {
+        // Parenthesised so the elvis clearly applies to the whole if/else (copy() can return null).
+        val scaled = (if (source.width != targetW || source.height != targetH) {
             Bitmap.createScaledBitmap(source, targetW, targetH, true)
         } else {
             source.copy(Bitmap.Config.ARGB_8888, false)
-        }
+        }) ?: return null
         val argb = if (scaled.config != Bitmap.Config.ARGB_8888) {
-            scaled.copy(Bitmap.Config.ARGB_8888, false).also { scaled.recycle() }
+            scaled.copy(Bitmap.Config.ARGB_8888, false).also { scaled.recycle() } ?: return null
         } else {
             scaled
         }
@@ -54,7 +68,7 @@ object DepthSubjectExtractor {
         val small = Bitmap.createScaledBitmap(argb, w, h, true)
         val pixels = IntArray(w * h)
         small.getPixels(pixels, 0, w, 0, 0, w, h)
-        small.recycle()
+        if (small !== argb) small.recycle()
 
         val luma = FloatArray(w * h)
         val rg = FloatArray(w * h)
@@ -132,17 +146,36 @@ object DepthSubjectExtractor {
             enqueueIfSeedBg(x, 0)
             enqueueIfSeedBg(x, 1)
         }
-        val sideSeedMaxY = (h * 0.46f).roundToInt()
+        val sideSeedMaxY = (h * 0.54f).roundToInt()
+        val lowSideThresholdY = (h * 0.25f).roundToInt()
         for (y in 0 until sideSeedMaxY) {
-            enqueueIfSeedBg(0, y)
-            enqueueIfSeedBg(w - 1, y)
+            if (y < lowSideThresholdY || (edge[y * w] < 0.05f && bgDist[y * w] < floodThreshold)) {
+                enqueueIfSeedBg(0, y)
+            }
+            val rightIdx = y * w + (w - 1)
+            if (y < lowSideThresholdY || (edge[rightIdx] < 0.05f && bgDist[rightIdx] < floodThreshold)) {
+                enqueueIfSeedBg(w - 1, y)
+            }
         }
 
+        val skyGradientMaxY = (h * 0.48f).roundToInt()
         fun tryFlood(nx: Int, ny: Int, prevL: Float, prevRg: Float, prevBy: Float) {
             val nIdx = ny * w + nx
             if (isBg[nIdx]) return
             val stepColorJump =
                 abs(luma[nIdx] - prevL) + abs(rg[nIdx] - prevRg) + abs(by[nIdx] - prevBy)
+            // Allow smooth vertical gradient skies (e.g. sunset / twilight bands) to flood
+            // cleanly when pixel-to-pixel color step and edge gradient are nearly flat.
+            val isSmoothSkyStep =
+                ny < skyGradientMaxY &&
+                    edge[nIdx] < 0.042f &&
+                    stepColorJump < 0.028f &&
+                    bgDist[nIdx] < 0.52f
+            if (isSmoothSkyStep) {
+                isBg[nIdx] = true
+                queue[tail++] = nIdx
+                return
+            }
             val torsoPenalty =
                 if (ny > torsoStartY && nx in centerMinX..centerMaxX) 0.08f else 0f
             val cost =
@@ -177,9 +210,16 @@ object DepthSubjectExtractor {
         val alphaMask = IntArray(w * h)
         var fgTotal = 0
         var topHalfFg = 0
+        var clockBandFg = 0
+        var clockBandTotal = 0
         val halfH = h / 2
+        val clockMinY = (h * 0.26f).roundToInt()
+        val clockMaxY = (h * 0.60f).roundToInt()
+        val clockMinX = (w * 0.14f).roundToInt()
+        val clockMaxX = (w * 0.86f).roundToInt()
         for (y in 0 until h) {
             val row = y * w
+            val inClockY = y in clockMinY..clockMaxY
             for (x in 0 until w) {
                 val idx = row + x
                 var bgVotes = 0
@@ -202,40 +242,236 @@ object DepthSubjectExtractor {
                     else -> ((fgRatio - 0.25f) / 0.53f * 255f).roundToInt().coerceIn(0, 255)
                 }
                 alphaMask[idx] = a
+                val inClockBand = inClockY && x in clockMinX..clockMaxX
+                if (inClockBand) {
+                    clockBandTotal++
+                }
                 if (a > 128) {
                     fgTotal++
                     if (y < halfH) topHalfFg++
+                    if (inClockBand) clockBandFg++
                 }
             }
         }
 
         val totalFraction = fgTotal.toFloat() / (w * h).toFloat()
         val topFraction = topHalfFg.toFloat() / max(1, halfH * w).toFloat()
-        if (totalFraction < 0.03f || topFraction > 0.85f) {
+        val clockFraction = clockBandFg.toFloat() / max(1, clockBandTotal).toFloat()
+        if (
+            totalFraction < 0.03f ||
+                totalFraction > 0.78f ||
+                topFraction > 0.82f ||
+                clockFraction > 0.62f
+        ) {
             argb.recycle()
             return null
         }
 
-        // Upscale mask with bilinear filtering onto full-resolution ARGB_8888 cutout
-        val maskBytes = IntArray(w * h) { i -> (alphaMask[i] shl 24) }
-        val tempAlpha = Bitmap.createBitmap(maskBytes, w, h, Bitmap.Config.ARGB_8888)
-        val scaledMask = Bitmap.createScaledBitmap(tempAlpha, targetW, targetH, true)
-        tempAlpha.recycle()
-
+        // Upsample the 220px mask to full resolution with an image-guided (joint bilateral)
+        // filter. Plain bilinear upscaling of a ~5x smaller mask is what produced the blocky,
+        // stair-stepped outline and the wide soft halo around the subject.
         val outPixels = IntArray(targetW * targetH)
-        val maskPixels = IntArray(targetW * targetH)
         argb.getPixels(outPixels, 0, targetW, 0, 0, targetW, targetH)
-        scaledMask.getPixels(maskPixels, 0, targetW, 0, 0, targetW, targetH)
-        scaledMask.recycle()
+        val fullMask = upsampleMaskGuided(
+            lowMask = alphaMask,
+            lowW = w,
+            lowH = h,
+            lowLuma = luma,
+            lowRg = rg,
+            lowBy = by,
+            fullPixels = outPixels,
+            outW = targetW,
+            outH = targetH,
+        )
 
         for (i in outPixels.indices) {
-            val a = (maskPixels[i] ushr 24) and 0xFF
-            outPixels[i] = (a shl 24) or (outPixels[i] and 0x00FFFFFF)
+            outPixels[i] = (fullMask[i] shl 24) or (outPixels[i] and 0x00FFFFFF)
         }
 
         val result = Bitmap.createBitmap(outPixels, targetW, targetH, Bitmap.Config.ARGB_8888)
         argb.recycle()
         return result
+    }
+
+    /**
+     * Builds the cutout from an externally computed (ML) subject mask instead of the heuristic.
+     *
+     * [mask] is [maskW] x [maskH] values 0..255 covering the WHOLE source image (the model input
+     * is the source squashed to that size, so no aspect correction is needed). The mask is
+     * upsampled with the same image-guided filter, so edges snap to the real image.
+     * Returns null if the mask looks unusable (no subject / subject covers everything).
+     */
+    fun cutoutFromMask(
+        source: Bitmap,
+        maxOutWidth: Int,
+        mask: IntArray,
+        maskW: Int,
+        maskH: Int,
+    ): Bitmap? {
+        if (source.width < 32 || source.height < 32 || source.isRecycled) return null
+        if (mask.size != maskW * maskH) return null
+
+        // Sanity checks on the model mask (same guards as the heuristic path).
+        var fg = 0
+        var clockFg = 0
+        var clockTotal = 0
+        val y0 = (maskH * 0.26f).roundToInt()
+        val y1 = (maskH * 0.60f).roundToInt()
+        val x0 = (maskW * 0.14f).roundToInt()
+        val x1 = (maskW * 0.86f).roundToInt()
+        for (y in 0 until maskH) {
+            for (x in 0 until maskW) {
+                val on = mask[y * maskW + x] > 128
+                if (on) fg++
+                if (y in y0..y1 && x in x0..x1) {
+                    clockTotal++
+                    if (on) clockFg++
+                }
+            }
+        }
+        val total = fg.toFloat() / mask.size
+        val clockFrac = clockFg.toFloat() / max(1, clockTotal)
+        if (total < 0.03f || total > 0.85f || clockFrac > 0.80f) return null
+
+        val targetW = min(source.width, maxOutWidth).coerceAtLeast(120)
+        val s = targetW.toFloat() / source.width.toFloat()
+        val targetH = (source.height * s).roundToInt().coerceAtLeast(120)
+        val scaled = (if (source.width != targetW || source.height != targetH) {
+            Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, false)
+        }) ?: return null
+        val argb = if (scaled.config != Bitmap.Config.ARGB_8888) {
+            scaled.copy(Bitmap.Config.ARGB_8888, false).also { scaled.recycle() } ?: return null
+        } else {
+            scaled
+        }
+
+        val small = Bitmap.createScaledBitmap(argb, maskW, maskH, true)
+        val smallPx = IntArray(maskW * maskH)
+        small.getPixels(smallPx, 0, maskW, 0, 0, maskW, maskH)
+        if (small !== argb) small.recycle()
+        val lowLuma = FloatArray(maskW * maskH)
+        val lowRg = FloatArray(maskW * maskH)
+        val lowBy = FloatArray(maskW * maskH)
+        for (i in smallPx.indices) {
+            val c = smallPx[i]
+            val r = Color.red(c) / 255f
+            val g = Color.green(c) / 255f
+            val b = Color.blue(c) / 255f
+            lowLuma[i] = 0.299f * r + 0.587f * g + 0.114f * b
+            lowRg[i] = (r - g) * 1.35f
+            lowBy[i] = (0.5f * (r + g) - b) * 1.35f
+        }
+
+        val outPixels = IntArray(targetW * targetH)
+        argb.getPixels(outPixels, 0, targetW, 0, 0, targetW, targetH)
+        val full = upsampleMaskGuided(
+            lowMask = mask,
+            lowW = maskW,
+            lowH = maskH,
+            lowLuma = lowLuma,
+            lowRg = lowRg,
+            lowBy = lowBy,
+            fullPixels = outPixels,
+            outW = targetW,
+            outH = targetH,
+        )
+        for (i in outPixels.indices) {
+            outPixels[i] = (full[i] shl 24) or (outPixels[i] and 0x00FFFFFF)
+        }
+        val result = Bitmap.createBitmap(outPixels, targetW, targetH, Bitmap.Config.ARGB_8888)
+        argb.recycle()
+        return result
+    }
+
+    /**
+     * Joint bilateral upsampling of [lowMask] (0..255) to [outW] x [outH].
+     *
+     * Each output pixel averages a 4x4 neighbourhood of low-res mask samples, weighting each by
+     * spatial distance AND by how similar the low-res sample's color is to the full-res pixel's
+     * color. Result: the mask boundary snaps to the real color edge. Pixels whose whole
+     * neighbourhood is uniformly 0 or 255 take a fast path.
+     * A final smoothstep tightens the feather to ~1-2 px.
+     */
+    private fun upsampleMaskGuided(
+        lowMask: IntArray,
+        lowW: Int,
+        lowH: Int,
+        lowLuma: FloatArray,
+        lowRg: FloatArray,
+        lowBy: FloatArray,
+        fullPixels: IntArray,
+        outW: Int,
+        outH: Int,
+    ): IntArray {
+        val out = IntArray(outW * outH)
+        val sx = lowW.toFloat() / outW
+        val sy = lowH.toFloat() / outH
+        val invSpatial = 1f / (2f * JBU_SPATIAL_SIGMA * JBU_SPATIAL_SIGMA)
+        val invRange = 1f / (JBU_RANGE_SIGMA * JBU_RANGE_SIGMA)
+
+        for (y in 0 until outH) {
+            val ly = (y + 0.5f) * sy - 0.5f
+            val y0 = floor(ly).toInt()
+            for (x in 0 until outW) {
+                val lx = (x + 0.5f) * sx - 0.5f
+                val x0 = floor(lx).toInt()
+
+                // Fast path: whole 4x4 low-res neighbourhood is solidly background (<= 4) or
+                // solidly foreground (>= 251). A tolerance (not exact 0/255) matters for ML masks,
+                // whose interior is e.g. 253..255 and would otherwise always take the slow path.
+                var mn = 255
+                var mx = 0
+                for (j in -1..2) {
+                    val row = (y0 + j).coerceIn(0, lowH - 1) * lowW
+                    for (i in -1..2) {
+                        val v = lowMask[row + (x0 + i).coerceIn(0, lowW - 1)]
+                        if (v < mn) mn = v
+                        if (v > mx) mx = v
+                    }
+                }
+                if (mx <= 4) {
+                    out[y * outW + x] = 0
+                    continue
+                }
+                if (mn >= 251) {
+                    out[y * outW + x] = 255
+                    continue
+                }
+
+                val c = fullPixels[y * outW + x]
+                val r = ((c shr 16) and 0xFF) / 255f
+                val g = ((c shr 8) and 0xFF) / 255f
+                val b = (c and 0xFF) / 255f
+                val fl = 0.299f * r + 0.587f * g + 0.114f * b
+                val frg = (r - g) * 1.35f
+                val fby = (0.5f * (r + g) - b) * 1.35f
+
+                var sum = 0f
+                var wsum = 0f
+                for (jj in -1..2) {
+                    val yy = (y0 + jj).coerceIn(0, lowH - 1)
+                    val dy = (y0 + jj) - ly
+                    for (ii in -1..2) {
+                        val xx = (x0 + ii).coerceIn(0, lowW - 1)
+                        val dx = (x0 + ii) - lx
+                        val idx = yy * lowW + xx
+                        val d = abs(lowLuma[idx] - fl) +
+                            abs(lowRg[idx] - frg) +
+                            abs(lowBy[idx] - fby)
+                        val wgt = exp(-(dx * dx + dy * dy) * invSpatial) / (1f + d * d * invRange)
+                        sum += wgt * lowMask[idx]
+                        wsum += wgt
+                    }
+                }
+                val a = if (wsum > 0f) sum / wsum / 255f else 0f
+                // Tighten the transition so the edge is crisp instead of a wide soft halo.
+                val t = ((a - 0.35f) / 0.30f).coerceIn(0f, 1f)
+                out[y * outW + x] = (t * t * (3f - 2f * t) * 255f + 0.5f).toInt().coerceIn(0, 255)
+            }
+        }
+        return out
     }
 
     private fun pruneSmallForegroundComponents(
@@ -379,7 +615,7 @@ object DepthSubjectExtractor {
         }
     }
 
-    private fun hasMeaningfulTransparency(bmp: Bitmap): Boolean {
+    fun hasMeaningfulTransparency(bmp: Bitmap): Boolean {
         if (!bmp.hasAlpha()) return false
         val stepX = max(1, bmp.width / 16)
         val stepY = max(1, bmp.height / 16)

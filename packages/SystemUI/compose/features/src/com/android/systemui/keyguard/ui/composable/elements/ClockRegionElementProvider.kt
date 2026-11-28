@@ -302,10 +302,6 @@ private constructor(
         val bitmap = dwState.bitmap ?: return
         val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
         var originInWindow by remember { mutableStateOf(Offset.Zero) }
-        val statusBarHeightPx =
-            remember(context) {
-                com.android.internal.policy.SystemBarUtils.getStatusBarHeight(context).toFloat()
-            }
         val fullBounds =
             remember(context) {
                 context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
@@ -329,12 +325,7 @@ private constructor(
             val left = -originInWindow.x + (screenW - drawnW) / 2f + dwState.offsetXdp.dp.toPx()
             val top = -originInWindow.y + (screenH - drawnH) / 2f + dwState.offsetYdp.dp.toPx()
 
-            val clipLeft = -originInWindow.x
-            val clipTop = (-originInWindow.y + statusBarHeightPx).coerceAtMost(0f)
-            val clipRight = clipLeft + screenW
-            val clipBottom = size.height + 4.dp.toPx()
-
-            clipRect(left = clipLeft, top = clipTop, right = clipRight, bottom = clipBottom) {
+            clipRect {
                 drawImage(
                     image = imageBitmap,
                     dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),

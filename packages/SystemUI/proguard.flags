@@ -12,3 +12,7 @@
 # Google rules
 -keep class android.hardware.** { *; }
 -keep class com.google.** { *; }
+
+# TFLite JNI callbacks for Depth Wallpaper subject segmentation
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.gpu.**

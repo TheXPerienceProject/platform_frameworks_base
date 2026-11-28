@@ -575,6 +575,7 @@ android_library {
         "uilatencystats_flags_core_java_lib",
         "personalcontext_ace_visualizer",
         "vendor.lineage.powershare-V1-java",
+        "tensorflowlite_java",
     ],
     enable_ksp: true,
     annotation_processor_flags: [
@@ -1096,6 +1097,8 @@ android_app {
     static_libs: [
         "SystemUI-application",
     ],
+    asset_dirs: ["assets"],
+    jni_libs: ["libtensorflowlite_jni"],
     resource_dirs: [],
     enable_ksp: true,
 
