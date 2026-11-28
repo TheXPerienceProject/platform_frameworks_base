@@ -244,4 +244,36 @@
     <string name="tristate_rotation_0">Portrait</string>
     <string name="tristate_rotation_90">Landscape (90°)</string>
     <string name="tristate_rotation_270">Landscape (270°)</string>
+
+    <!-- Samsung One UI Quick Settings Layout -->
+    <string name="qs_samsung_wifi">Wi-Fi</string>
+    <string name="qs_samsung_bluetooth">Bluetooth</string>
+    <string name="qs_samsung_smart_view">Smart View</string>
+    <string name="qs_samsung_mirror_screen">Mirror screen</string>
+    <string name="qs_samsung_nearby_devices">Nearby devices</string>
+    <string name="qs_samsung_quick_share">Quick Share</string>
+    <string name="qs_samsung_smart_things">SmartThings</string>
+    <string name="qs_samsung_device_control">Device control</string>
+    <string name="qs_samsung_calls">Calls</string>
+    <string name="qs_samsung_messages">Messages</string>
+    <string name="qs_samsung_mobile_data">Mobile data</string>
+    <string name="qs_samsung_ask_always">Ask always</string>
+    <string name="qs_samsung_no_sim">No SIM card</string>
+    <string name="qs_samsung_media_player">Media Player</string>
+    <string name="qs_samsung_playing">Playing</string>
+    <string name="qs_samsung_paused">Paused</string>
+    <string name="qs_samsung_tap_to_resume">Tap play to resume</string>
+    <string name="qs_samsung_data_used">%1$s used</string>
+    <string name="qs_samsung_panel_settings">Panel settings</string>
+    <string name="qs_samsung_done">Done</string>
+    <string name="qs_samsung_edit">Edit</string>
+    <string name="qs_samsung_touch_and_hold">Touch and hold to change order.</string>
+    <string name="qs_samsung_add_control">Add a control</string>
+    <string name="qs_samsung_this_phone">This phone</string>
+    <string name="qs_samsung_media_output">Media output</string>
+    <string name="qs_samsung_sound">Sound</string>
+    <string name="qs_samsung_vibrate">Vibrate</string>
+    <string name="qs_samsung_mute">Mute</string>
+    <string name="qs_samsung_dark_mode">Dark mode</string>
+    <string name="qs_samsung_drag_buttons_hint">Drag buttons here to add them to this area.</string>
 </resources>
