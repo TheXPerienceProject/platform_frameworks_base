@@ -39,6 +39,7 @@ import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.View
 import androidx.annotation.VisibleForTesting
+import androidx.core.text.util.LocalePreferences
 import com.android.internal.colorextraction.ColorExtractor
 import com.android.keyguard.KeyguardUpdateMonitor
 import com.android.keyguard.KeyguardUpdateMonitorCallback
@@ -81,6 +82,7 @@ import java.io.PrintWriter
 import java.time.Instant
 import java.util.Deque
 import java.util.LinkedList
+import java.util.Locale
 import java.util.Optional
 import java.util.concurrent.Executor
 import javax.inject.Inject
@@ -214,24 +216,39 @@ constructor(
             val weatherTarget =
                 targets.find { t ->
                     t.featureType == SmartspaceTarget.FEATURE_WEATHER &&
-                        now.isAfter(Instant.ofEpochMilli(t.creationTimeMillis)) &&
-                        now.isBefore(Instant.ofEpochMilli(t.expiryTimeMillis))
+                        (t.creationTimeMillis <= 0L ||
+                            now.isAfter(Instant.ofEpochMilli(t.creationTimeMillis))) &&
+                        (t.expiryTimeMillis <= 0L ||
+                            now.isBefore(Instant.ofEpochMilli(t.expiryTimeMillis)))
                 }
             if (weatherTarget != null) {
-                val clickIntent = weatherTarget.headerAction?.intent
-                val weatherData =
-                    weatherTarget.baseAction?.extras?.let { extras ->
-                        WeatherData.fromBundle(extras) { _ ->
-                            if (!falsingManager.isFalseTap(FalsingManager.LOW_PENALTY)) {
+                val clickIntent =
+                    weatherTarget.headerAction?.intent
+                        ?: weatherTarget.templateData?.subtitleItem?.tapAction?.intent
+                val clickPendingIntent =
+                    weatherTarget.headerAction?.pendingIntent
+                        ?: weatherTarget.templateData?.subtitleItem?.tapAction?.pendingIntent
+                val touchHandler: (View) -> Unit = { _ ->
+                    if (!falsingManager.isFalseTap(FalsingManager.LOW_PENALTY)) {
+                        when {
+                            clickIntent != null ->
                                 activityStarter.startActivity(
                                     clickIntent,
                                     true, /* dismissShade */
                                     null,
                                     false,
                                 )
-                            }
+                            clickPendingIntent != null ->
+                                activityStarter.postStartActivityDismissingKeyguard(
+                                    clickPendingIntent
+                                )
                         }
                     }
+                }
+                val weatherData =
+                    weatherTarget.baseAction?.extras?.let { extras ->
+                        WeatherData.fromBundle(extras, touchHandler)
+                    } ?: extractFallbackWeatherData(weatherTarget, touchHandler)
 
                 if (weatherData != null) {
                     keyguardUpdateMonitor.sendWeatherData(weatherData)
@@ -685,6 +702,57 @@ constructor(
         } else {
             updateTextColorFromRegionSampler()
         }
+    }
+
+    private fun extractFallbackWeatherData(
+        target: SmartspaceTarget,
+        touchHandler: (View) -> Unit,
+    ): WeatherData? {
+        val rawTitle =
+            target.templateData?.subtitleItem?.text?.text?.toString()
+                ?: target.headerAction?.title?.toString()
+                ?: return null
+        val match = Regex("""(-?\d+)\s*°\s*([CFcf])?""").find(rawTitle) ?: return null
+        val temp = match.groupValues[1].toIntOrNull() ?: return null
+        val unitGroup = match.groupValues[2]
+        val useCelsius =
+            when {
+                unitGroup.equals("C", ignoreCase = true) -> true
+                unitGroup.equals("F", ignoreCase = true) -> false
+                else ->
+                    LocalePreferences.getTemperatureUnit() ==
+                        LocalePreferences.TemperatureUnit.CELSIUS
+            }
+        val rawDesc =
+            (target.templateData?.subtitleItem?.icon?.contentDescription?.toString()
+                    ?: target.headerAction?.contentDescription?.toString()
+                    ?: "")
+                .trim()
+        val desc = if (rawDesc == rawTitle.trim()) "" else rawDesc
+        val lower = desc.lowercase(Locale.ROOT)
+        val iconState =
+            when {
+                "storm" in lower || "thunder" in lower || "tormenta" in lower ->
+                    WeatherData.WeatherStateIcon.STRONG_TSTORMS
+                "snow" in lower || "nieve" in lower || "blizzard" in lower ->
+                    WeatherData.WeatherStateIcon.SHOWERS_RAIN
+                "rain" in lower || "shower" in lower || "lluvia" in lower ->
+                    WeatherData.WeatherStateIcon.SHOWERS_RAIN
+                "fog" in lower || "mist" in lower || "niebla" in lower || "haze" in lower ->
+                    WeatherData.WeatherStateIcon.HAZE_FOG_DUST_SMOKE
+                "cloud" in lower || "nub" in lower || "overcast" in lower ->
+                    WeatherData.WeatherStateIcon.CLOUDY
+                "sun" in lower || "clear" in lower || "sol" in lower || "despej" in lower ->
+                    WeatherData.WeatherStateIcon.SUNNY
+                else -> WeatherData.WeatherStateIcon.MOSTLY_CLOUDY_DAY
+            }
+        return WeatherData(
+            description = desc,
+            state = iconState,
+            useCelsius = useCelsius,
+            temperature = temp,
+            touchAction = touchHandler,
+        )
     }
 
     private fun reloadSmartspace() {

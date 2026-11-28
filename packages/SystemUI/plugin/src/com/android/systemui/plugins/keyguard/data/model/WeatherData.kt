@@ -73,7 +73,8 @@ data class WeatherData(
 
         private fun readIntFromBundle(extras: Bundle, key: String): Int? {
             return try {
-                extras.getString(key)?.toInt()
+                extras.getString(key)?.trim()?.toIntOrNull()
+                    ?: @Suppress("DEPRECATION") (extras.get(key) as? Number)?.toInt()
             } catch (e: Exception) {
                 null
             }
