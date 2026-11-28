@@ -210,12 +210,16 @@ constructor(
                 val fontScale = configurationValues.fontScale
 
                 var belowLargeClock =
-                    !isFontAndDisplaySizeBreaking(
-                        currentClock = currentClock,
-                        screenWidthDp = screenWidthDp,
-                        fontScale = fontScale,
-                        isFullWidthShade = isFullWidthShade,
-                    )
+                    if (currentClock?.config?.id == "LiquidGlassClock") {
+                        false
+                    } else {
+                        !isFontAndDisplaySizeBreaking(
+                            currentClock = currentClock,
+                            screenWidthDp = screenWidthDp,
+                            fontScale = fontScale,
+                            isFullWidthShade = isFullWidthShade,
+                        )
+                    }
                 largeClockLogBuffer.log(
                     TAG,
                     LogLevel.INFO,

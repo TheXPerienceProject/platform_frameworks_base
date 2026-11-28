@@ -32,6 +32,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.runtime.Immutable
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.constraintlayout.widget.ConstraintSet.BOTTOM
@@ -60,14 +61,29 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+
+@Immutable
+data class LiquidGlassWidgetsUiState(
+    val enabled: Boolean = true,
+    val batteryLevel: Int = 100,
+    val batteryIconRes: Int = R.drawable.vd_battery_saver,
+    val batterySubLabel: String = "",
+    val rightIconRes: Int = R.drawable.ic_alarm,
+    val rightTitle: String = "",
+    val rightSubtitle: String = "",
+)
 
 /**
  * Lightweight Liquid Glass lockscreen widgets card (Battery bar + Focus / Next Alarm / Status).
  *
  * Designed for low overhead on SM8350 and mid-tier SoCs:
- * - Pure Android Views + GradientDrawable glass card (no per-frame RenderEffect/blur passes).
+ * - Supports both legacy KeyguardBlueprint views and SceneContainer / DualShade Compose lockscreen.
+ * - Pure Views / Compose gradients & strokes (no per-frame RenderEffect/blur passes).
  * - Automatically hides when notifications shrink the large clock, during AOD, or when
  *   AxDynamicBar expands on lockscreen.
  */
@@ -87,7 +103,27 @@ constructor(
 
     private val widgetsViewId = R.id.xpe_liquid_glass_widgets
     private val widgetsEnabledFlow = MutableStateFlow(true)
+    private val _uiState = MutableStateFlow(LiquidGlassWidgetsUiState())
+    val uiState: StateFlow<LiquidGlassWidgetsUiState> = _uiState.asStateFlow()
 
+    val sceneVisibilityAlpha: Flow<Float> =
+        combine(
+            widgetsEnabledFlow,
+            keyguardClockViewModel.currentClock,
+            keyguardInteractor.dozeAmount,
+            axDynamicBarChipViewModel.isKeyguardExpanded,
+        ) { enabled, currentClock, doze, axExpanded ->
+            computeVisibilityAlpha(
+                enabled = enabled,
+                isLiquidGlassClock = currentClock?.config?.id == LIQUID_GLASS_CLOCK_ID,
+                isLargeClockVisible = true,
+                doze = doze,
+                axExpanded = axExpanded,
+            )
+        }
+
+    private var callbackRefCount = 0
+    private var legacyBound = false
     private var visibilityHandle: DisposableHandle? = null
     private var settingsObserver: ContentObserver? = null
     private var batteryReceiver: BroadcastReceiver? = null
@@ -126,7 +162,59 @@ constructor(
     override fun bindData(constraintLayout: ConstraintLayout) {
         val card = constraintLayout.findViewById<LinearLayout>(widgetsViewId) ?: return
         rootCard = card
-        cleanupListeners()
+        visibilityHandle?.dispose()
+        visibilityHandle = null
+        if (!legacyBound) {
+            legacyBound = true
+            acquireCallbacks()
+        } else {
+            publishUiState()
+        }
+
+        visibilityHandle = card.repeatWhenAttached {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    combine(
+                        widgetsEnabledFlow,
+                        keyguardClockViewModel.currentClock,
+                        keyguardClockViewModel.isLargeClockVisible,
+                        keyguardInteractor.dozeAmount,
+                        axDynamicBarChipViewModel.isKeyguardExpanded,
+                    ) { enabled, currentClock, largeClock, doze, axExpanded ->
+                        computeVisibilityAlpha(
+                            enabled = enabled,
+                            isLiquidGlassClock =
+                                currentClock?.config?.id == LIQUID_GLASS_CLOCK_ID,
+                            isLargeClockVisible = largeClock,
+                            doze = doze,
+                            axExpanded = axExpanded,
+                        )
+                    }.collect { targetAlpha ->
+                        if (targetAlpha <= 0.01f) {
+                            if (card.visibility != View.GONE) {
+                                card.visibility = View.GONE
+                            }
+                        } else {
+                            if (card.visibility != View.VISIBLE) {
+                                card.visibility = View.VISIBLE
+                                publishUiState()
+                            }
+                            card.alpha = targetAlpha
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun acquireCallbacks() {
+        callbackRefCount++
+        if (callbackRefCount > 1) {
+            refreshEnabledSetting()
+            publishUiState()
+            return
+        }
 
         refreshEnabledSetting()
         registerSettingsObserver()
@@ -138,13 +226,13 @@ constructor(
                 batteryCharging = charging
                 batteryController.getEstimatedTimeRemainingString { estimate ->
                     batteryEstimate = estimate
-                    updateRightSlot()
+                    publishUiState()
                 }
-                updateBatterySlot()
+                publishUiState()
             }
 
             override fun onPowerSaveChanged(isPowerSave: Boolean) {
-                updateBatterySlot()
+                publishUiState()
             }
         }
         batteryCallback = battCb
@@ -153,10 +241,11 @@ constructor(
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 intent ?: return
-                val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                val tempTenths =
+                    intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
                 if (tempTenths != Int.MIN_VALUE) {
                     batteryTempC = tempTenths / 10f
-                    updateRightSlot()
+                    publishUiState()
                 }
             }
         }
@@ -179,7 +268,7 @@ constructor(
 
         val alCb = NextAlarmController.NextAlarmChangeCallback { nextAlarm ->
             nextAlarmInfo = nextAlarm
-            updateRightSlot()
+            publishUiState()
         }
         alarmCallback = alCb
         nextAlarmController.addCallback(alCb)
@@ -187,50 +276,37 @@ constructor(
         val zCb = object : ZenModeController.Callback {
             override fun onZenChanged(zen: Int) {
                 zenMode = zen
-                updateRightSlot()
+                publishUiState()
             }
         }
         zenCallback = zCb
         zenModeController.addCallback(zCb)
         zenMode = zenModeController.zen
 
-        updateBatterySlot()
-        updateRightSlot()
+        publishUiState()
+    }
 
-        visibilityHandle = card.repeatWhenAttached {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    combine(
-                        widgetsEnabledFlow,
-                        keyguardClockViewModel.currentClock,
-                        keyguardClockViewModel.isLargeClockVisible,
-                        keyguardInteractor.dozeAmount,
-                        axDynamicBarChipViewModel.isKeyguardExpanded,
-                    ) { enabled, currentClock, largeClock, doze, axExpanded ->
-                        val isLiquidGlassClock =
-                            currentClock?.config?.id == LIQUID_GLASS_CLOCK_ID
-                        if (!enabled || !isLiquidGlassClock || !largeClock || axExpanded ||
-                            doze >= 0.35f) {
-                            0f
-                        } else {
-                            (1f - (doze / 0.35f)).coerceIn(0f, 1f)
-                        }
-                    }.collect { targetAlpha ->
-                        if (targetAlpha <= 0.01f) {
-                            if (card.visibility != View.GONE) {
-                                card.visibility = View.GONE
-                            }
-                        } else {
-                            if (card.visibility != View.VISIBLE) {
-                                card.visibility = View.VISIBLE
-                                updateRightSlot()
-                            }
-                            card.alpha = targetAlpha
-                        }
-                    }
-                }
-            }
+    @Synchronized
+    fun releaseCallbacks() {
+        if (callbackRefCount <= 0) return
+        callbackRefCount--
+        if (callbackRefCount == 0) {
+            unregisterListeners()
         }
+    }
+
+    fun openBatterySettings() {
+        activityStarter.postStartActivityDismissingKeyguard(
+            Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
+            0,
+        )
+    }
+
+    fun openRightSlotTarget() {
+        activityStarter.postStartActivityDismissingKeyguard(
+            Intent(AlarmClock.ACTION_SHOW_ALARMS),
+            0,
+        )
     }
 
     override fun applyConstraints(constraintSet: ConstraintSet) {
@@ -267,7 +343,12 @@ constructor(
     }
 
     override fun removeViews(constraintLayout: ConstraintLayout) {
-        cleanupListeners()
+        visibilityHandle?.dispose()
+        visibilityHandle = null
+        if (legacyBound) {
+            legacyBound = false
+            releaseCallbacks()
+        }
         constraintLayout.removeView(widgetsViewId)
         rootCard = null
         battIconView = null
@@ -280,9 +361,7 @@ constructor(
         rightSubView = null
     }
 
-    private fun cleanupListeners() {
-        visibilityHandle?.dispose()
-        visibilityHandle = null
+    private fun unregisterListeners() {
         settingsObserver?.let {
             context.contentResolver.unregisterContentObserver(it)
             settingsObserver = null
@@ -330,6 +409,7 @@ constructor(
                 1,
                 UserHandle.USER_CURRENT,
             ) == 1
+        publishUiState()
     }
 
     private fun buildGlassWidgetCard(ctx: Context): LinearLayout {
@@ -358,12 +438,7 @@ constructor(
         val leftSlot = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            setOnClickListener {
-                activityStarter.postStartActivityDismissingKeyguard(
-                    Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
-                    0,
-                )
-            }
+            setOnClickListener { openBatterySettings() }
         }
 
         val battRow = LinearLayout(ctx).apply {
@@ -448,12 +523,7 @@ constructor(
         val rightSlot = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            setOnClickListener {
-                activityStarter.postStartActivityDismissingKeyguard(
-                    Intent(AlarmClock.ACTION_SHOW_ALARMS),
-                    0,
-                )
-            }
+            setOnClickListener { openRightSlotTarget() }
         }
 
         val rightRow = LinearLayout(ctx).apply {
@@ -506,25 +576,86 @@ constructor(
         return card
     }
 
-    private fun updateBatterySlot() {
-        val pctView = battPctView ?: return
-        val subView = battSubView ?: return
-        val iconView = battIconView ?: return
-
-        pctView.text = "$batteryLevel%"
-        subView.text = when {
-            batteryCharging -> context.getString(R.string.liquid_glass_widget_charging)
-            batteryPlugged -> context.getString(R.string.liquid_glass_widget_plugged)
-            else -> Build.MODEL.ifBlank { context.getString(R.string.liquid_glass_widget_device) }
+    private fun computeVisibilityAlpha(
+        enabled: Boolean,
+        isLiquidGlassClock: Boolean,
+        isLargeClockVisible: Boolean,
+        doze: Float,
+        axExpanded: Boolean,
+    ): Float {
+        return if (!enabled || !isLiquidGlassClock || !isLargeClockVisible || axExpanded ||
+            doze >= 0.35f) {
+            0f
+        } else {
+            (1f - (doze / 0.35f)).coerceIn(0f, 1f)
         }
-        iconView.setImageResource(
+    }
+
+    private fun publishUiState() {
+        val battIconRes =
             if (batteryCharging || batteryPlugged) {
                 R.drawable.battery_unified_attr_charging
             } else {
                 R.drawable.vd_battery_saver
             }
+        val battSub = when {
+            batteryCharging -> context.getString(R.string.liquid_glass_widget_charging)
+            batteryPlugged -> context.getString(R.string.liquid_glass_widget_plugged)
+            else -> Build.MODEL.ifBlank { context.getString(R.string.liquid_glass_widget_device) }
+        }
+        val dateStr = DateFormat.format(
+            DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEE d MMM"),
+            Date(),
+        ).toString()
+
+        val rightIconRes: Int
+        val rightTitle: String
+        val rightSub: String
+        when {
+            zenMode != Settings.Global.ZEN_MODE_OFF -> {
+                rightIconRes = R.drawable.ic_qs_dnd_on
+                rightTitle = context.getString(R.string.liquid_glass_widget_focus)
+                rightSub = dateStr
+            }
+            nextAlarmInfo != null -> {
+                val alarmMillis = nextAlarmInfo!!.triggerTime
+                val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+                rightIconRes = R.drawable.ic_alarm
+                rightTitle = DateFormat.format(pattern, Date(alarmMillis)).toString()
+                rightSub = dateStr
+            }
+            else -> {
+                rightIconRes = R.drawable.ic_alarm
+                rightTitle = dateStr
+                val tempText = batteryTempC?.let { "${it.roundToInt()}°C" }
+                val est = batteryEstimate?.takeIf { it.isNotBlank() }
+                rightSub = listOfNotNull(tempText, est)
+                    .joinToString(" · ")
+                    .ifEmpty { context.getString(R.string.liquid_glass_widget_ready) }
+            }
+        }
+
+        val state = LiquidGlassWidgetsUiState(
+            enabled = widgetsEnabledFlow.value,
+            batteryLevel = batteryLevel,
+            batteryIconRes = battIconRes,
+            batterySubLabel = battSub,
+            rightIconRes = rightIconRes,
+            rightTitle = rightTitle,
+            rightSubtitle = rightSub,
         )
+        _uiState.value = state
+        applyStateToLegacyViews(state)
+    }
+
+    private fun applyStateToLegacyViews(state: LiquidGlassWidgetsUiState) {
+        battPctView?.text = "${state.batteryLevel}%"
+        battSubView?.text = state.batterySubLabel
+        battIconView?.setImageResource(state.batteryIconRes)
         updateBatteryFillWidth()
+        rightIconView?.setImageResource(state.rightIconRes)
+        rightTitleView?.text = state.rightTitle
+        rightSubView?.text = state.rightSubtitle
     }
 
     private fun updateBatteryFillWidth() {
@@ -537,42 +668,6 @@ constructor(
         if (lp.width != targetW) {
             lp.width = targetW
             fill.layoutParams = lp
-        }
-    }
-
-    private fun updateRightSlot() {
-        val titleView = rightTitleView ?: return
-        val subView = rightSubView ?: return
-        val iconView = rightIconView ?: return
-
-        val dateStr = DateFormat.format(
-            DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEE d MMM"),
-            Date(),
-        ).toString()
-
-        when {
-            zenMode != Settings.Global.ZEN_MODE_OFF -> {
-                iconView.setImageResource(R.drawable.ic_qs_dnd_on)
-                titleView.text = context.getString(R.string.liquid_glass_widget_focus)
-                subView.text = dateStr
-            }
-            nextAlarmInfo != null -> {
-                val alarmMillis = nextAlarmInfo!!.triggerTime
-                val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
-                val alarmTime = DateFormat.format(pattern, Date(alarmMillis)).toString()
-                iconView.setImageResource(R.drawable.ic_alarm)
-                titleView.text = alarmTime
-                subView.text = dateStr
-            }
-            else -> {
-                iconView.setImageResource(R.drawable.ic_alarm)
-                titleView.text = dateStr
-                val tempText = batteryTempC?.let { "${it.roundToInt()}°C" }
-                val est = batteryEstimate?.takeIf { it.isNotBlank() }
-                subView.text = listOfNotNull(tempText, est)
-                    .joinToString(" · ")
-                    .ifEmpty { context.getString(R.string.liquid_glass_widget_ready) }
-            }
         }
     }
 

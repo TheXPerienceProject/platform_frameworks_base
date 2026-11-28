@@ -19,6 +19,11 @@ package com.android.systemui.keyguard.ui.composable.elements
 import android.annotation.DrawableRes
 import android.content.Context
 import android.content.res.Resources
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import android.provider.Settings
 import android.view.ViewConfiguration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
@@ -31,25 +36,31 @@ import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -63,6 +74,7 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
@@ -76,6 +88,7 @@ import com.android.systemui.animation.Expandable
 import com.android.systemui.common.shared.model.ContentDescription.Companion.loadContentDescription
 import com.android.systemui.common.shared.model.Icon as SysUiIcon
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
 import com.android.systemui.keyguard.ui.binder.KeyguardBottomAreaVibrations
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordanceHapticViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordanceViewModel
@@ -108,6 +121,7 @@ constructor(
     private val hapticsViewModelFactory: KeyguardQuickAffordanceHapticViewModel.Factory,
     private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
     private val logger: KeyguardQuickAffordancesLogger,
+    private val keyguardClockInteractor: KeyguardClockInteractor,
 ) : LockscreenElementProvider {
 
     override val elements: List<LockscreenElement> by lazy {
@@ -165,10 +179,17 @@ constructor(
 
         val (pressed, setPressed) = remember { mutableStateOf(false) }
 
+        val currentClock by keyguardClockInteractor.currentClock.collectAsStateWithLifecycle()
+        val liquidGlassSettingEnabled = rememberLiquidGlassShortcutsSetting()
+        val useGlassShortcuts =
+            (currentClock?.config?.id == LIQUID_GLASS_CLOCK_ID) && liquidGlassSettingEnabled
+
         // Tint of the foreground drawable
         val foregroundTint =
             if (quickAffordanceViewModel.isActivated) {
                 MaterialTheme.colorScheme.onPrimaryFixed
+            } else if (useGlassShortcuts) {
+                Color.White
             } else {
                 MaterialTheme.colorScheme.onSurface
             }
@@ -231,7 +252,7 @@ constructor(
                             translationX = xAnimation.value.x,
                         )
                         .drawBlurBehind(quickAffordanceViewModel, alpha)
-                        .shortcutBackground(quickAffordanceViewModel)
+                        .shortcutBackground(quickAffordanceViewModel, useGlassShortcuts)
                         .clickableShortcut(
                             expandable,
                             quickAffordanceViewModel,
@@ -326,8 +347,71 @@ constructor(
     }
 
     @Composable
-    private fun Modifier.shortcutBackground(viewModel: KeyguardQuickAffordanceViewModel): Modifier {
+    private fun rememberLiquidGlassShortcutsSetting(): Boolean {
+        val resolver = context.contentResolver
+        fun readSetting(): Boolean =
+            try {
+                Settings.System.getIntForUser(
+                    resolver,
+                    SETTING_LIQUID_GLASS_SHORTCUTS,
+                    1,
+                    UserHandle.USER_CURRENT,
+                ) == 1
+            } catch (_: SecurityException) {
+                false
+            }
+
+        var enabled by remember { mutableStateOf(readSetting()) }
+        DisposableEffect(resolver) {
+            val observer =
+                object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        enabled = readSetting()
+                    }
+                }
+            try {
+                resolver.registerContentObserver(
+                    Settings.System.getUriFor(SETTING_LIQUID_GLASS_SHORTCUTS),
+                    false,
+                    observer,
+                    UserHandle.USER_CURRENT,
+                )
+            } catch (_: SecurityException) {
+            }
+            onDispose {
+                try {
+                    resolver.unregisterContentObserver(observer)
+                } catch (_: SecurityException) {
+                }
+            }
+        }
+        return enabled
+    }
+
+    @Composable
+    private fun Modifier.shortcutBackground(
+        viewModel: KeyguardQuickAffordanceViewModel,
+        useGlassShortcuts: Boolean,
+    ): Modifier {
         if (!viewModel.isSelected) {
+            if (!viewModel.isActivated && useGlassShortcuts) {
+                return this.background(color = Color(0x2EFFFFFF), shape = CircleShape)
+                    .border(
+                        width = 1.2.dp,
+                        brush =
+                            Brush.verticalGradient(
+                                listOf(Color(0x66FFFFFF), Color(0x24FFFFFF))
+                            ),
+                        shape = CircleShape,
+                    )
+                    .drawBehind {
+                        drawCircle(
+                            color = Color(0x24FFFFFF),
+                            radius = (size.minDimension / 2f) - 3.dp.toPx(),
+                            style = Stroke(width = 0.75.dp.toPx()),
+                        )
+                    }
+            }
             val isBlurSupported by
                 windowRootViewBlurInteractor.isBlurCurrentlySupported.collectAsStateWithLifecycle()
             return this.background(
@@ -482,6 +566,8 @@ constructor(
         private const val DIM_ALPHA = 0.3f
         private const val SCALE_SELECTED_BUTTON = 1.23f
         private const val PRESSED_SCALE = 1.5f
+        private const val LIQUID_GLASS_CLOCK_ID = "LiquidGlassClock"
+        private const val SETTING_LIQUID_GLASS_SHORTCUTS = "xpe_liquid_glass_shortcuts"
 
         private fun isAnimatedVectorDrawable(@DrawableRes res: Int, resources: Resources): Boolean {
             /**
