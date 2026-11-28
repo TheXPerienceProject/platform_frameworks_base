@@ -628,12 +628,16 @@ constructor(
             batteryPlugged -> context.getString(R.string.liquid_glass_widget_plugged)
             else -> Build.MODEL.ifBlank { context.getString(R.string.liquid_glass_widget_device) }
         }
-        val dateStr = DateFormat.format(
-            DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEE d MMM"),
-            Date(),
-        ).toString()
-
         val weather = weatherData
+        val battTempStr = batteryTempC?.let {
+            context.getString(R.string.liquid_glass_widget_battery_temp, it.roundToInt())
+        }
+        val readyLabel = context.getString(R.string.liquid_glass_widget_ready)
+        val alarmPattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+        val alarmStr = nextAlarmInfo?.let {
+            DateFormat.format(alarmPattern, Date(it.triggerTime)).toString()
+        }
+
         val rightIconRes: Int
         val rightTitle: String
         val rightSub: String
@@ -647,7 +651,9 @@ constructor(
                     if (cond.isNotEmpty()) "${weather.temperature}°$unit · $cond"
                     else "${weather.temperature}°$unit"
                 } else {
-                    dateStr
+                    listOfNotNull(alarmStr, battTempStr)
+                        .joinToString(" · ")
+                        .ifEmpty { readyLabel }
                 }
             }
             weather != null -> {
@@ -655,35 +661,24 @@ constructor(
                 rightIconRes = mapWeatherIcon(weather.state)
                 rightTitle = "${weather.temperature}°$unit"
                 val cond = weather.description.trim()
-                val alarmStr = nextAlarmInfo?.let {
-                    val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
-                    DateFormat.format(pattern, Date(it.triggerTime)).toString()
-                }
-                rightSub = listOfNotNull(
-                    cond.ifEmpty { null },
-                    alarmStr,
-                ).joinToString(" · ").ifEmpty { dateStr }
+                rightSub = listOfNotNull(cond.ifEmpty { null }, alarmStr)
+                    .joinToString(" · ")
+                    .ifEmpty { readyLabel }
             }
-            nextAlarmInfo != null -> {
-                val alarmMillis = nextAlarmInfo!!.triggerTime
-                val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+            alarmStr != null -> {
                 rightIconRes = R.drawable.ic_alarm
-                rightTitle = DateFormat.format(pattern, Date(alarmMillis)).toString()
-                val battTempStr = batteryTempC?.let {
-                    context.getString(R.string.liquid_glass_widget_battery_temp, it.roundToInt())
-                }
-                rightSub = listOfNotNull(dateStr, battTempStr).joinToString(" · ")
+                rightTitle = alarmStr
+                rightSub = battTempStr ?: readyLabel
             }
             else -> {
-                rightIconRes = R.drawable.ic_alarm
-                rightTitle = dateStr
-                val tempText = batteryTempC?.let {
-                    context.getString(R.string.liquid_glass_widget_battery_temp, it.roundToInt())
-                }
+                rightIconRes = R.drawable.vd_battery_saver
                 val est = batteryEstimate?.takeIf { it.isNotBlank() }
-                rightSub = listOfNotNull(tempText, est)
-                    .joinToString(" · ")
-                    .ifEmpty { context.getString(R.string.liquid_glass_widget_ready) }
+                rightTitle = battTempStr ?: readyLabel
+                rightSub = if (battTempStr != null) {
+                    est ?: readyLabel
+                } else {
+                    est ?: (Build.MODEL.ifBlank { readyLabel })
+                }
             }
         }
 
