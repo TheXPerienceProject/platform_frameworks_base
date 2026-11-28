@@ -212,4 +212,5 @@
     <string name="tristate_rotation_0">Vertical</string>
     <string name="tristate_rotation_90">Apaisado (90°)</string>
     <string name="tristate_rotation_270">Apaisado (270°)</string>
+    <!-- Samsung One UI Quick Settings Layout -->
 </resources>
