@@ -19,9 +19,12 @@ package com.android.systemui.keyguard.ui.binder
 
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
+import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.drawable.Animatable2
 import android.graphics.drawable.LayerDrawable
+import android.os.Handler
+import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Size
@@ -45,6 +48,7 @@ import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.ui.binder.IconViewBinder
 import com.android.systemui.common.ui.view.updateLongClickListener
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordanceHapticViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordanceViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
@@ -55,10 +59,13 @@ import com.android.systemui.util.doOnEnd
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
 import com.google.android.msdl.domain.MSDLPlayer
 import javax.inject.Inject
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 /** This is only for a SINGLE Quick affordance */
 @SysUISingleton
@@ -71,11 +78,14 @@ constructor(
     private val logger: KeyguardQuickAffordancesLogger,
     private val hapticsViewModelFactory: KeyguardQuickAffordanceHapticViewModel.Factory,
     private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
+    private val keyguardClockInteractor: KeyguardClockInteractor,
 ) {
 
     private val EXIT_DOZE_BUTTON_REVEAL_ANIMATION_DURATION_MS = 250L
     private val SCALE_SELECTED_BUTTON = 1.23f
     private val DIM_ALPHA = 0.3f
+    private val LIQUID_GLASS_CLOCK_ID = "LiquidGlassClock"
+    private val SETTING_LIQUID_GLASS_SHORTCUTS = "xpe_liquid_glass_shortcuts"
     private val TAG = "KeyguardQuickAffordanceViewBinder"
 
     /**
@@ -102,8 +112,29 @@ constructor(
         val blurRadius =
             view.resources.getDimensionPixelSize(R.dimen.keyguard_shortcuts_blur_radius)
 
+        val shortcutSettingFlow = callbackFlow {
+            val resolver = view.context.contentResolver
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    trySend(Unit)
+                }
+            }
+            try {
+                resolver.registerContentObserver(
+                    Settings.System.getUriFor(SETTING_LIQUID_GLASS_SHORTCUTS),
+                    false,
+                    observer,
+                    UserHandle.USER_CURRENT,
+                )
+            } catch (_: SecurityException) {
+            }
+            trySend(Unit)
+            awaitClose { resolver.unregisterContentObserver(observer) }
+        }
+
         val disposableHandle =
             view.repeatWhenAttached {
+                var currentViewModel: KeyguardQuickAffordanceViewModel? = null
                 if (enableLockscreenBlur() && view.background !is LayerDrawable) {
                     val blurDrawable =
                         view.viewRootImpl.createBackgroundBlurDrawable().apply {
@@ -117,12 +148,37 @@ constructor(
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     launch {
                         viewModel.collect { buttonModel ->
+                            currentViewModel = buttonModel
                             updateButton(
                                 view = button,
                                 viewModel = buttonModel,
                                 hapticsViewModel,
                                 messageDisplayer = messageDisplayer,
                             )
+                        }
+                    }
+
+                    launch {
+                        keyguardClockInteractor.currentClock.collect {
+                            currentViewModel?.let { vm ->
+                                applyShortcutAppearance(
+                                    button,
+                                    vm,
+                                    windowRootViewBlurInteractor.isBlurCurrentlySupported.value,
+                                )
+                            }
+                        }
+                    }
+
+                    launch {
+                        shortcutSettingFlow.collect {
+                            currentViewModel?.let { vm ->
+                                applyShortcutAppearance(
+                                    button,
+                                    vm,
+                                    windowRootViewBlurInteractor.isBlurCurrentlySupported.value,
+                                )
+                            }
                         }
                     }
 
@@ -227,23 +283,9 @@ constructor(
         }
 
         view.isActivated = viewModel.isActivated
-        val useGlassShortcuts = isLiquidGlassShortcutsEnabled(view)
-        view.drawable.setTint(
-            if (useGlassShortcuts && !viewModel.isActivated) {
-                Color.WHITE
-            } else {
-                view.context.getColor(
-                    if (viewModel.isActivated) {
-                        com.android.internal.R.color.materialColorOnPrimaryFixed
-                    } else {
-                        com.android.internal.R.color.materialColorOnSurface
-                    }
-                )
-            }
-        )
-        updateBackground(
-            viewModel,
+        applyShortcutAppearance(
             view,
+            viewModel,
             windowRootViewBlurInteractor.isBlurCurrentlySupported.value,
         )
 
@@ -319,11 +361,62 @@ constructor(
             }
     }
 
+    private fun applyShortcutAppearance(
+        view: ImageView,
+        viewModel: KeyguardQuickAffordanceViewModel,
+        isBlurSupported: Boolean,
+    ) {
+        val useGlassShortcuts = isLiquidGlassShortcutsEnabled(view)
+        view.drawable?.setTint(
+            if (useGlassShortcuts && !viewModel.isActivated) {
+                Color.WHITE
+            } else {
+                view.context.getColor(
+                    if (viewModel.isActivated) {
+                        com.android.internal.R.color.materialColorOnPrimaryFixed
+                    } else {
+                        com.android.internal.R.color.materialColorOnSurface
+                    }
+                )
+            }
+        )
+        updateBackground(viewModel, view, isBlurSupported)
+    }
+
+    private fun isLiquidGlassClockActive(view: View): Boolean {
+        keyguardClockInteractor.currentClock.value?.config?.id?.let { id ->
+            return id == LIQUID_GLASS_CLOCK_ID
+        }
+        return try {
+            val raw =
+                Settings.Secure.getStringForUser(
+                    view.context.contentResolver,
+                    Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_FACE,
+                    UserHandle.USER_CURRENT,
+                )
+            if (raw.isNullOrEmpty()) {
+                view.context.getString(R.string.lockscreen_clock_id_fallback) ==
+                    LIQUID_GLASS_CLOCK_ID
+            } else {
+                val clockId = JSONObject(raw).optString("clockId", "")
+                if (clockId.isEmpty()) {
+                    view.context.getString(R.string.lockscreen_clock_id_fallback) ==
+                        LIQUID_GLASS_CLOCK_ID
+                } else {
+                    clockId == LIQUID_GLASS_CLOCK_ID
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun isLiquidGlassShortcutsEnabled(view: View): Boolean {
+        if (!isLiquidGlassClockActive(view)) return false
         return try {
             Settings.System.getIntForUser(
                 view.context.contentResolver,
-                "xpe_liquid_glass_shortcuts",
+                SETTING_LIQUID_GLASS_SHORTCUTS,
                 1,
                 UserHandle.USER_CURRENT,
             ) == 1

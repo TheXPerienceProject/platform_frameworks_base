@@ -361,4 +361,7 @@
 
     <!-- Default status bar battery style: 4 = XPerience (circle with center dot) -->
     <integer name="def_status_bar_battery_style">4</integer>
+
+    <!-- Default lockscreen custom clock face JSON (empty means SystemUI fallback) -->
+    <string name="def_lock_screen_custom_clock_face" translatable="false"></string>
 </resources>

@@ -202,11 +202,15 @@ constructor(
                 launch {
                     combine(
                         widgetsEnabledFlow,
+                        keyguardClockViewModel.currentClock,
                         keyguardClockViewModel.isLargeClockVisible,
                         keyguardInteractor.dozeAmount,
                         axDynamicBarChipViewModel.isKeyguardExpanded,
-                    ) { enabled, largeClock, doze, axExpanded ->
-                        if (!enabled || !largeClock || axExpanded || doze >= 0.35f) {
+                    ) { enabled, currentClock, largeClock, doze, axExpanded ->
+                        val isLiquidGlassClock =
+                            currentClock?.config?.id == LIQUID_GLASS_CLOCK_ID
+                        if (!enabled || !isLiquidGlassClock || !largeClock || axExpanded ||
+                            doze >= 0.35f) {
                             0f
                         } else {
                             (1f - (doze / 0.35f)).coerceIn(0f, 1f)
@@ -574,5 +578,6 @@ constructor(
 
     companion object {
         private const val SETTING_WIDGETS_ENABLED = "xpe_liquid_glass_widgets"
+        private const val LIQUID_GLASS_CLOCK_ID = "LiquidGlassClock"
     }
 }

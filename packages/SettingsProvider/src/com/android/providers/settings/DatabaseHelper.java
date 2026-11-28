@@ -2239,6 +2239,13 @@ class DatabaseHelper extends SQLiteOpenHelper {
             loadStringSetting(stmt, Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES,
                     R.string.def_theme_customization_overlay_packages);
 
+            String defaultClockFace = mContext.getResources().getString(
+                    R.string.def_lock_screen_custom_clock_face);
+            if (!TextUtils.isEmpty(defaultClockFace)) {
+                loadSetting(stmt, Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_FACE,
+                        defaultClockFace);
+            }
+
             loadBooleanSetting(stmt, Settings.Secure.INSTALL_NON_MARKET_APPS,
                     R.bool.def_install_non_market_apps);
 
