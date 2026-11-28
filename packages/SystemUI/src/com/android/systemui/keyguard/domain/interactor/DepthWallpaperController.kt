@@ -459,7 +459,7 @@ constructor(
         private const val CACHE_KEY_NAME = "subject_key.txt"
 
         /** Bump whenever DepthSubjectExtractor output changes so stale cutouts are discarded. */
-        private const val CACHE_VERSION = "v6"
+        private const val CACHE_VERSION = "v7"
 
         const val MODE_AUTO = 0
         const val MODE_CUSTOM = 1

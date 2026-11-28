@@ -51,6 +51,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -306,6 +308,11 @@ private constructor(
             remember(context) {
                 context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
             }
+        val wmWallpaperZoom =
+            remember(context) {
+                com.android.systemui.wallpapers.domain.interactor.WallpaperFocalAreaInteractor
+                    .getSystemWallpaperMaximumScale(context)
+            }
 
         Canvas(
             modifier =
@@ -318,12 +325,22 @@ private constructor(
             val screenH = (fullBounds?.height() ?: metrics.heightPixels).toFloat()
             val bw = imageBitmap.width.toFloat().coerceAtLeast(1f)
             val bh = imageBitmap.height.toFloat().coerceAtLeast(1f)
-            val baseScale = max(screenW / bw, screenH / bh) * dwState.scale
+            val autoZoom =
+                if (dwState.mode == DepthWallpaperController.MODE_AUTO) wmWallpaperZoom else 1f
+            val baseScale = max(screenW / bw, screenH / bh) * autoZoom * dwState.scale
             val drawnW = bw * baseScale
             val drawnH = bh * baseScale
 
             val left = -originInWindow.x + (screenW - drawnW) / 2f + dwState.offsetXdp.dp.toPx()
             val top = -originInWindow.y + (screenH - drawnH) / 2f + dwState.offsetYdp.dp.toPx()
+            // Match ScrimController.KEYGUARD_SCRIM_ALPHA (0.2f black scrim behind Keyguard) so
+            // bright subjects inside the clock cutout match the darkened wallpaper outside it.
+            val scrimFilter =
+                if (dwState.mode == DepthWallpaperController.MODE_AUTO) {
+                    KEYGUARD_SCRIM_COLOR_FILTER
+                } else {
+                    null
+                }
 
             clipRect {
                 drawImage(
@@ -331,6 +348,7 @@ private constructor(
                     dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
                     dstSize = IntSize(drawnW.roundToInt(), drawnH.roundToInt()),
                     alpha = overlayAlpha,
+                    colorFilter = scrimFilter,
                 )
             }
         }
@@ -453,5 +471,19 @@ private constructor(
                 )
             }
         }
+    }
+
+    private companion object {
+        val KEYGUARD_SCRIM_COLOR_FILTER =
+            ColorFilter.colorMatrix(
+                ColorMatrix(
+                    floatArrayOf(
+                        0.8f, 0f, 0f, 0f, 0f,
+                        0f, 0.8f, 0f, 0f, 0f,
+                        0f, 0f, 0.8f, 0f, 0f,
+                        0f, 0f, 0f, 1f, 0f,
+                    )
+                )
+            )
     }
 }

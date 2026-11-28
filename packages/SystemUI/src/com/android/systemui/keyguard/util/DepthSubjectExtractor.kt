@@ -208,18 +208,8 @@ object DepthSubjectExtractor {
 
         // Convert to soft alpha mask (0..255) + 1 morphological majority smooth pass
         val alphaMask = IntArray(w * h)
-        var fgTotal = 0
-        var topHalfFg = 0
-        var clockBandFg = 0
-        var clockBandTotal = 0
-        val halfH = h / 2
-        val clockMinY = (h * 0.26f).roundToInt()
-        val clockMaxY = (h * 0.60f).roundToInt()
-        val clockMinX = (w * 0.14f).roundToInt()
-        val clockMaxX = (w * 0.86f).roundToInt()
         for (y in 0 until h) {
             val row = y * w
-            val inClockY = y in clockMinY..clockMaxY
             for (x in 0 until w) {
                 val idx = row + x
                 var bgVotes = 0
@@ -235,34 +225,16 @@ object DepthSubjectExtractor {
                     }
                 }
                 val fgRatio = 1f - (bgVotes.toFloat() / count.toFloat())
-                val a = when {
+                alphaMask[idx] = when {
                     isBg[idx] && fgRatio < 0.55f -> 0
                     fgRatio <= 0.25f -> 0
                     fgRatio >= 0.78f -> 255
                     else -> ((fgRatio - 0.25f) / 0.53f * 255f).roundToInt().coerceIn(0, 255)
                 }
-                alphaMask[idx] = a
-                val inClockBand = inClockY && x in clockMinX..clockMaxX
-                if (inClockBand) {
-                    clockBandTotal++
-                }
-                if (a > 128) {
-                    fgTotal++
-                    if (y < halfH) topHalfFg++
-                    if (inClockBand) clockBandFg++
-                }
             }
         }
 
-        val totalFraction = fgTotal.toFloat() / (w * h).toFloat()
-        val topFraction = topHalfFg.toFloat() / max(1, halfH * w).toFloat()
-        val clockFraction = clockBandFg.toFloat() / max(1, clockBandTotal).toFloat()
-        if (
-            totalFraction < 0.03f ||
-                totalFraction > 0.78f ||
-                topFraction > 0.82f ||
-                clockFraction > 0.62f
-        ) {
+        if (!hasReadableClockSpace(w, h) { alphaMask[it] > 128 }) {
             argb.recycle()
             return null
         }
@@ -311,27 +283,9 @@ object DepthSubjectExtractor {
         if (source.width < 32 || source.height < 32 || source.isRecycled) return null
         if (mask.size != maskW * maskH) return null
 
-        // Sanity checks on the model mask (same guards as the heuristic path).
-        var fg = 0
-        var clockFg = 0
-        var clockTotal = 0
-        val y0 = (maskH * 0.26f).roundToInt()
-        val y1 = (maskH * 0.60f).roundToInt()
-        val x0 = (maskW * 0.14f).roundToInt()
-        val x1 = (maskW * 0.86f).roundToInt()
-        for (y in 0 until maskH) {
-            for (x in 0 until maskW) {
-                val on = mask[y * maskW + x] > 128
-                if (on) fg++
-                if (y in y0..y1 && x in x0..x1) {
-                    clockTotal++
-                    if (on) clockFg++
-                }
-            }
-        }
-        val total = fg.toFloat() / mask.size
-        val clockFrac = clockFg.toFloat() / max(1, clockTotal)
-        if (total < 0.03f || total > 0.85f || clockFrac > 0.80f) return null
+        // Keep depth disabled when the subject obscures the clock itself (e.g. close-up torso
+        // portraits that fill the clock band) so the time stays legible.
+        if (!hasReadableClockSpace(maskW, maskH) { mask[it] > 128 }) return null
 
         val targetW = min(source.width, maxOutWidth).coerceAtLeast(120)
         val s = targetW.toFloat() / source.width.toFloat()
@@ -394,6 +348,57 @@ object DepthSubjectExtractor {
      * neighbourhood is uniformly 0 or 255 take a fast path.
      * A final smoothstep tightens the feather to ~1-2 px.
      */
+    private inline fun hasReadableClockSpace(
+        w: Int,
+        h: Int,
+        isForeground: (idx: Int) -> Boolean,
+    ): Boolean {
+        val halfH = h / 2
+        val clockY0 = (h * 0.39f).roundToInt()
+        val clockY1 = (h * 0.59f).roundToInt()
+        val clockTopY1 = (h * 0.48f).roundToInt()
+        val clockX0 = (w * 0.22f).roundToInt()
+        val clockX1 = (w * 0.78f).roundToInt()
+
+        var fgTotal = 0
+        var topHalfFg = 0
+        var clockFg = 0
+        var clockTotal = 0
+        var clockTopFg = 0
+        var clockTopTotal = 0
+
+        for (y in 0 until h) {
+            val row = y * w
+            val inClockY = y in clockY0..clockY1
+            val inClockTopY = y in clockY0..clockTopY1
+            for (x in 0 until w) {
+                val on = isForeground(row + x)
+                val inClockX = x in clockX0..clockX1
+                if (inClockY && inClockX) {
+                    clockTotal++
+                    if (on) clockFg++
+                    if (inClockTopY) {
+                        clockTopTotal++
+                        if (on) clockTopFg++
+                    }
+                }
+                if (on) {
+                    fgTotal++
+                    if (y < halfH) topHalfFg++
+                }
+            }
+        }
+
+        val totalFrac = fgTotal.toFloat() / (w * h).coerceAtLeast(1)
+        val topHalfFrac = topHalfFg.toFloat() / max(1, halfH * w)
+        val clockFrac = clockFg.toFloat() / max(1, clockTotal)
+        val clockTopFrac = clockTopFg.toFloat() / max(1, clockTopTotal)
+        return totalFrac in 0.03f..0.78f &&
+            topHalfFrac <= 0.82f &&
+            clockFrac <= 0.60f &&
+            clockTopFrac <= 0.52f
+    }
+
     private fun upsampleMaskGuided(
         lowMask: IntArray,
         lowW: Int,

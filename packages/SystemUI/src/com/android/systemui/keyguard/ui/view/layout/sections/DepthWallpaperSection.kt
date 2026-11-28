@@ -6,6 +6,7 @@
 package com.android.systemui.keyguard.ui.view.layout.sections
 
 import android.content.Context
+import android.graphics.LightingColorFilter
 import android.view.View
 import android.widget.ImageView
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -24,6 +25,7 @@ import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.wallpapers.domain.interactor.WallpaperFocalAreaInteractor
 import javax.inject.Inject
 import kotlinx.coroutines.DisposableHandle
 
@@ -63,13 +65,29 @@ constructor(
         attachHandle = imageView.repeatWhenAttached {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
+                    val wmWallpaperZoom =
+                        WallpaperFocalAreaInteractor.getSystemWallpaperMaximumScale(context)
+                    val scrimFilter = LightingColorFilter(0xFFCCCCCC.toInt(), 0)
                     depthWallpaperController.state.collect { state ->
                         if (state.enabled && state.bitmap != null) {
+                            val autoZoom =
+                                if (state.mode == DepthWallpaperController.MODE_AUTO) {
+                                    wmWallpaperZoom
+                                } else {
+                                    1f
+                                }
+                            val totalScale = autoZoom * state.scale
                             imageView.setImageBitmap(state.bitmap)
+                            imageView.colorFilter =
+                                if (state.mode == DepthWallpaperController.MODE_AUTO) {
+                                    scrimFilter
+                                } else {
+                                    null
+                                }
                             imageView.translationX = state.offsetXdp * density
                             imageView.translationY = state.offsetYdp * density
-                            imageView.scaleX = state.scale
-                            imageView.scaleY = state.scale
+                            imageView.scaleX = totalScale
+                            imageView.scaleY = totalScale
                         } else {
                             imageView.setImageDrawable(null)
                         }
