@@ -43,10 +43,14 @@ import androidx.constraintlayout.widget.ConstraintSet.TOP
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
+import com.android.internal.util.android.OmniJawsClient
 import com.android.keyguard.KeyguardUpdateMonitor
 import com.android.keyguard.KeyguardUpdateMonitorCallback
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Background
+import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
@@ -63,12 +67,16 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class LiquidGlassWidgetsUiState(
@@ -103,6 +111,9 @@ constructor(
     private val zenModeController: ZenModeController,
     private val keyguardUpdateMonitor: KeyguardUpdateMonitor,
     private val activityStarter: ActivityStarter,
+    @Application private val applicationScope: CoroutineScope,
+    @Background private val bgDispatcher: CoroutineDispatcher,
+    @Main private val mainDispatcher: CoroutineDispatcher,
 ) : KeyguardSection() {
 
     private val widgetsViewId = R.id.xpe_liquid_glass_widgets
@@ -135,6 +146,9 @@ constructor(
     private var alarmCallback: NextAlarmController.NextAlarmChangeCallback? = null
     private var zenCallback: ZenModeController.Callback? = null
     private var updateMonitorCallback: KeyguardUpdateMonitorCallback? = null
+    private val omniJawsClient by lazy { OmniJawsClient(context) }
+    private var omniObserver: OmniJawsClient.OmniJawsObserver? = null
+    private var omniQueryJob: Job? = null
 
     private var rootCard: LinearLayout? = null
     private var battIconView: ImageView? = null
@@ -153,7 +167,8 @@ constructor(
     private var batteryEstimate: String? = null
     private var nextAlarmInfo: AlarmManager.AlarmClockInfo? = null
     private var zenMode: Int = Settings.Global.ZEN_MODE_OFF
-    private var weatherData: WeatherData? = null
+    private var smartspaceWeatherData: WeatherData? = null
+    private var omniWeatherData: WeatherData? = null
 
     override fun addViews(constraintLayout: ConstraintLayout) {
         if (constraintLayout.findViewById<View>(widgetsViewId) != null) return
@@ -291,13 +306,32 @@ constructor(
 
         val monCb = object : KeyguardUpdateMonitorCallback() {
             override fun onWeatherDataChanged(data: WeatherData) {
-                weatherData = data
+                smartspaceWeatherData = data
                 publishUiState()
             }
         }
         updateMonitorCallback = monCb
         keyguardUpdateMonitor.registerCallback(monCb)
-        weatherData = keyguardUpdateMonitor.lastWeatherData
+        smartspaceWeatherData = keyguardUpdateMonitor.lastWeatherData
+
+        val ojCb = object : OmniJawsClient.OmniJawsObserver {
+            override fun weatherUpdated() {
+                refreshOmniWeather()
+            }
+
+            override fun weatherError(errorReason: Int) {
+                if (errorReason == OmniJawsClient.EXTRA_ERROR_DISABLED) {
+                    applicationScope.launch(context = mainDispatcher) {
+                        omniQueryJob?.cancel()
+                        omniWeatherData = null
+                        publishUiState()
+                    }
+                }
+            }
+        }
+        omniObserver = ojCb
+        omniJawsClient.addObserver(ojCb)
+        refreshOmniWeather()
 
         publishUiState()
     }
@@ -319,7 +353,7 @@ constructor(
     }
 
     fun openRightSlotTarget() {
-        val weatherAction = weatherData?.touchAction
+        val weatherAction = activeWeather()?.touchAction
         if (zenMode == Settings.Global.ZEN_MODE_OFF && weatherAction != null) {
             weatherAction.invoke(rootCard ?: View(context))
             return
@@ -409,6 +443,12 @@ constructor(
         updateMonitorCallback?.let {
             keyguardUpdateMonitor.removeCallback(it)
             updateMonitorCallback = null
+        }
+        omniQueryJob?.cancel()
+        omniQueryJob = null
+        omniObserver?.let {
+            omniJawsClient.removeObserver(it)
+            omniObserver = null
         }
     }
 
@@ -628,7 +668,7 @@ constructor(
             batteryPlugged -> context.getString(R.string.liquid_glass_widget_plugged)
             else -> Build.MODEL.ifBlank { context.getString(R.string.liquid_glass_widget_device) }
         }
-        val weather = weatherData
+        val weather = activeWeather()
         val battTempStr = batteryTempC?.let {
             context.getString(R.string.liquid_glass_widget_battery_temp, it.roundToInt())
         }
@@ -693,6 +733,70 @@ constructor(
         )
         _uiState.value = state
         applyStateToLegacyViews(state)
+    }
+
+    private fun activeWeather(): WeatherData? = smartspaceWeatherData ?: omniWeatherData
+
+    private fun refreshOmniWeather() {
+        omniQueryJob?.cancel()
+        omniQueryJob =
+            applicationScope.launch(context = bgDispatcher) {
+                val mapped =
+                    try {
+                        omniJawsClient.queryWeather()
+                        omniJawsClient.getWeatherInfo()?.toWeatherData()
+                    } catch (_: Exception) {
+                        null
+                    }
+                withContext(mainDispatcher) {
+                    omniWeatherData = mapped
+                    publishUiState()
+                }
+            }
+    }
+
+    private fun OmniJawsClient.WeatherInfo.toWeatherData(): WeatherData? {
+        val tempInt = temp?.trim()?.toFloatOrNull()?.roundToInt() ?: return null
+        val desc = condition?.takeIf { it.isNotBlank() } ?: city.orEmpty()
+        val isCelsius = tempUnits?.endsWith("C") != false
+        val clickAction: (View) -> Unit = {
+            val intent =
+                omniJawsClient.getWeatherActivityIntent()
+                    ?: omniJawsClient.getSettingsIntent()
+            if (intent != null) {
+                activityStarter.postStartActivityDismissingKeyguard(intent, 0)
+            }
+        }
+        return WeatherData(
+            description = desc,
+            state = mapOmniJawsCondition(conditionCode),
+            useCelsius = isCelsius,
+            temperature = tempInt,
+            touchAction = clickAction,
+        )
+    }
+
+    private fun mapOmniJawsCondition(code: Int): WeatherData.WeatherStateIcon {
+        return when (code) {
+            32, 36 -> WeatherData.WeatherStateIcon.SUNNY
+            31 -> WeatherData.WeatherStateIcon.CLEAR_NIGHT
+            34 -> WeatherData.WeatherStateIcon.MOSTLY_SUNNY
+            33 -> WeatherData.WeatherStateIcon.MOSTLY_CLEAR_NIGHT
+            28, 30 -> WeatherData.WeatherStateIcon.PARTLY_CLOUDY
+            27, 29 -> WeatherData.WeatherStateIcon.PARTLY_CLOUDY_NIGHT
+            26, 44 -> WeatherData.WeatherStateIcon.CLOUDY
+            in 19..22 -> WeatherData.WeatherStateIcon.HAZE_FOG_DUST_SMOKE
+            9 -> WeatherData.WeatherStateIcon.DRIZZLE
+            12, 40 -> WeatherData.WeatherStateIcon.HEAVY_RAIN
+            11, 39, 45 -> WeatherData.WeatherStateIcon.SHOWERS_RAIN
+            3, 4, 37, 38, 47 -> WeatherData.WeatherStateIcon.STRONG_TSTORMS
+            in 13..16, in 41..43, 46 -> WeatherData.WeatherStateIcon.SNOW_SHOWERS_SNOW
+            in 5..8, 10, 17, 18, 35 -> WeatherData.WeatherStateIcon.SLEET_HAIL
+            0 -> WeatherData.WeatherStateIcon.TORNADO
+            1, 2 -> WeatherData.WeatherStateIcon.TROPICAL_STORM_HURRICANE
+            23, 24 -> WeatherData.WeatherStateIcon.WINDY_BREEZY
+            else -> WeatherData.WeatherStateIcon.UNKNOWN_ICON
+        }
     }
 
     private fun mapWeatherIcon(state: WeatherData.WeatherStateIcon): Int {
