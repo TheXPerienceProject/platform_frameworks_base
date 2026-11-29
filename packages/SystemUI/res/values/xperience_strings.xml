@@ -276,4 +276,12 @@
     <string name="qs_samsung_mute">Mute</string>
     <string name="qs_samsung_dark_mode">Dark mode</string>
     <string name="qs_samsung_drag_buttons_hint">Drag buttons here to add them to this area.</string>
+
+    <!-- Liquid Glass Lockscreen Widgets -->
+    <string name="liquid_glass_widget_charging">Charging</string>
+    <string name="liquid_glass_widget_plugged">Plugged in</string>
+    <string name="liquid_glass_widget_device">Device</string>
+    <string name="liquid_glass_widget_focus">Focus</string>
+    <string name="liquid_glass_widget_ready">Protected</string>
+    <string name="liquid_glass_widget_battery_temp">Batt. %1$d°C</string>
 </resources>
