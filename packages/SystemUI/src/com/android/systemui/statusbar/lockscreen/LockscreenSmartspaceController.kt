@@ -41,6 +41,7 @@ import android.view.View
 import androidx.annotation.VisibleForTesting
 import androidx.core.text.util.LocalePreferences
 import com.android.internal.colorextraction.ColorExtractor
+import com.android.internal.util.android.OmniJawsClient
 import com.android.keyguard.KeyguardUpdateMonitor
 import com.android.keyguard.KeyguardUpdateMonitorCallback
 import com.android.settingslib.Utils
@@ -150,6 +151,13 @@ constructor(
     var mediaTarget: SmartspaceTarget? = null
         private set
 
+    private val omniJawsClient by lazy { OmniJawsClient(context) }
+    private var omniObserver: OmniJawsClient.OmniJawsObserver? = null
+    private var smartspaceHasWeather = false
+    private var omniWeatherTarget: SmartspaceTarget? = null
+    private var omniWeatherData: WeatherData? = null
+    private var lastRawTargets: List<SmartspaceTarget> = emptyList()
+
     private val refreshInvoker: () -> Unit = { session?.requestSmartspaceUpdate() }
 
     var suppressDisconnects = false
@@ -207,10 +215,7 @@ constructor(
     private val sessionListener =
         SmartspaceSession.OnTargetsAvailableListener { targets ->
             execution.assertIsMainThread()
-
-            // The weather data plugin takes unfiltered targets and performs the filtering
-            // internally.
-            weatherPlugin?.onTargetsAvailable(targets)
+            lastRawTargets = targets
 
             val now = Instant.ofEpochMilli(systemClock.currentTimeMillis())
             val weatherTarget =
@@ -222,6 +227,11 @@ constructor(
                             now.isBefore(Instant.ofEpochMilli(t.expiryTimeMillis)))
                 }
             if (weatherTarget != null) {
+                smartspaceHasWeather = true
+                // The weather data plugin takes unfiltered targets and performs the filtering
+                // internally.
+                weatherPlugin?.onTargetsAvailable(targets)
+
                 val clickIntent =
                     weatherTarget.headerAction?.intent
                         ?: weatherTarget.templateData?.subtitleItem?.tapAction?.intent
@@ -253,6 +263,9 @@ constructor(
                 if (weatherData != null) {
                     keyguardUpdateMonitor.sendWeatherData(weatherData)
                 }
+            } else {
+                smartspaceHasWeather = false
+                dispatchOmniWeatherIfNeeded()
             }
 
             val filteredTargets = targets.filter(::filterSmartspaceTarget)
@@ -537,10 +550,44 @@ constructor(
             settingsObserver,
             UserHandle.USER_ALL,
         )
+        secureSettings.registerContentObserverForUserAsync(
+            secureSettings.getUriFor(LOCK_SCREEN_WEATHER_ENABLED),
+            true,
+            settingsObserver,
+            UserHandle.USER_ALL,
+        )
         sysuiColorExtractor.addOnColorsChangedListener(onColorsChangedListener)
         configurationController.addCallback(configChangeListener)
         statusBarStateController.addCallback(statusBarStateListener)
         bypassController.registerOnBypassStateChangedListener(bypassStateChangedListener)
+
+        if (omniObserver == null) {
+            val ojCb =
+                object : OmniJawsClient.OmniJawsObserver {
+                    override fun weatherUpdated() {
+                        refreshOmniWeather()
+                    }
+
+                    override fun weatherError(errorReason: Int) {
+                        if (errorReason == OmniJawsClient.EXTRA_ERROR_DISABLED) {
+                            uiExecutor.execute {
+                                omniWeatherTarget = null
+                                omniWeatherData = null
+                                if (!smartspaceHasWeather) {
+                                    dispatchOmniWeatherIfNeeded()
+                                }
+                            }
+                        }
+                    }
+                }
+            omniObserver = ojCb
+            try {
+                omniJawsClient.addObserver(ojCb)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to register OmniJaws observer", e)
+            }
+        }
+        refreshOmniWeather()
 
         datePlugin?.setEventDispatcher { e -> notifySmartspaceEvent(e) }
         weatherPlugin?.setEventDispatcher { e -> notifySmartspaceEvent(e) }
@@ -593,6 +640,13 @@ constructor(
         configurationController.removeCallback(configChangeListener)
         statusBarStateController.removeCallback(statusBarStateListener)
         bypassController.unregisterOnBypassStateChangedListener(bypassStateChangedListener)
+        omniObserver?.let {
+            try {
+                omniJawsClient.removeObserver(it)
+            } catch (_: Exception) {
+            }
+            omniObserver = null
+        }
         session = null
 
         datePlugin?.setEventDispatcher(null)
@@ -782,7 +836,65 @@ constructor(
 
         // Update the media target in case media controls setting changes.
         updateMediaTarget()
+        if (!smartspaceHasWeather) {
+            dispatchOmniWeatherIfNeeded()
+        }
         session?.requestSmartspaceUpdate()
+    }
+
+    private fun refreshOmniWeather() {
+        bgExecutor.execute {
+            val result: Pair<SmartspaceTarget?, WeatherData?> =
+                try {
+                    omniJawsClient.queryWeather()
+                    val info = omniJawsClient.getWeatherInfo()
+                    val data =
+                        info?.let {
+                            OmniJawsWeatherHelper.toWeatherData(
+                                it,
+                                omniJawsClient,
+                                activityStarter,
+                            )
+                        }
+                    val target =
+                        if (info != null && data != null) {
+                            OmniJawsWeatherHelper.buildSmartspaceTarget(
+                                context,
+                                userTracker.userHandle,
+                                omniJawsClient,
+                                info,
+                                data,
+                            )
+                        } else {
+                            null
+                        }
+                    target to data
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to query OmniJaws weather", e)
+                    null to null
+                }
+
+            uiExecutor.execute {
+                omniWeatherTarget = result.first
+                omniWeatherData = result.second
+                if (!smartspaceHasWeather) {
+                    dispatchOmniWeatherIfNeeded()
+                }
+            }
+        }
+    }
+
+    private fun dispatchOmniWeatherIfNeeded() {
+        val target = omniWeatherTarget
+        val data = omniWeatherData
+        if (isWeatherEnabled && target != null) {
+            weatherPlugin?.onTargetsAvailable(listOf(target))
+            if (data != null) {
+                keyguardUpdateMonitor.sendWeatherData(data)
+            }
+        } else {
+            weatherPlugin?.onTargetsAvailable(lastRawTargets)
+        }
     }
 
     private fun getWorkProfileUser(): UserHandle? {

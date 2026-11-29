@@ -60,6 +60,7 @@ import com.android.systemui.plugins.keyguard.data.model.WeatherData
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.statusbar.lockscreen.OmniJawsWeatherHelper
 import com.android.systemui.statusbar.policy.BatteryController
 import com.android.systemui.statusbar.policy.NextAlarmController
 import com.android.systemui.statusbar.policy.ZenModeController
@@ -744,7 +745,13 @@ constructor(
                 val mapped =
                     try {
                         omniJawsClient.queryWeather()
-                        omniJawsClient.getWeatherInfo()?.toWeatherData()
+                        omniJawsClient.getWeatherInfo()?.let {
+                            OmniJawsWeatherHelper.toWeatherData(
+                                it,
+                                omniJawsClient,
+                                activityStarter,
+                            )
+                        }
                     } catch (_: Exception) {
                         null
                     }
@@ -753,50 +760,6 @@ constructor(
                     publishUiState()
                 }
             }
-    }
-
-    private fun OmniJawsClient.WeatherInfo.toWeatherData(): WeatherData? {
-        val tempInt = temp?.trim()?.toFloatOrNull()?.roundToInt() ?: return null
-        val desc = condition?.takeIf { it.isNotBlank() } ?: city.orEmpty()
-        val isCelsius = tempUnits?.endsWith("C") != false
-        val clickAction: (View) -> Unit = {
-            val intent =
-                omniJawsClient.getWeatherActivityIntent()
-                    ?: omniJawsClient.getSettingsIntent()
-            if (intent != null) {
-                activityStarter.postStartActivityDismissingKeyguard(intent, 0)
-            }
-        }
-        return WeatherData(
-            description = desc,
-            state = mapOmniJawsCondition(conditionCode),
-            useCelsius = isCelsius,
-            temperature = tempInt,
-            touchAction = clickAction,
-        )
-    }
-
-    private fun mapOmniJawsCondition(code: Int): WeatherData.WeatherStateIcon {
-        return when (code) {
-            32, 36 -> WeatherData.WeatherStateIcon.SUNNY
-            31 -> WeatherData.WeatherStateIcon.CLEAR_NIGHT
-            34 -> WeatherData.WeatherStateIcon.MOSTLY_SUNNY
-            33 -> WeatherData.WeatherStateIcon.MOSTLY_CLEAR_NIGHT
-            28, 30 -> WeatherData.WeatherStateIcon.PARTLY_CLOUDY
-            27, 29 -> WeatherData.WeatherStateIcon.PARTLY_CLOUDY_NIGHT
-            26, 44 -> WeatherData.WeatherStateIcon.CLOUDY
-            in 19..22 -> WeatherData.WeatherStateIcon.HAZE_FOG_DUST_SMOKE
-            9 -> WeatherData.WeatherStateIcon.DRIZZLE
-            12, 40 -> WeatherData.WeatherStateIcon.HEAVY_RAIN
-            11, 39, 45 -> WeatherData.WeatherStateIcon.SHOWERS_RAIN
-            3, 4, 37, 38, 47 -> WeatherData.WeatherStateIcon.STRONG_TSTORMS
-            in 13..16, in 41..43, 46 -> WeatherData.WeatherStateIcon.SNOW_SHOWERS_SNOW
-            in 5..8, 10, 17, 18, 35 -> WeatherData.WeatherStateIcon.SLEET_HAIL
-            0 -> WeatherData.WeatherStateIcon.TORNADO
-            1, 2 -> WeatherData.WeatherStateIcon.TROPICAL_STORM_HURRICANE
-            23, 24 -> WeatherData.WeatherStateIcon.WINDY_BREEZY
-            else -> WeatherData.WeatherStateIcon.UNKNOWN_ICON
-        }
     }
 
     private fun mapWeatherIcon(state: WeatherData.WeatherStateIcon): Int {
